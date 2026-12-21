@@ -1,0 +1,279 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Kay | Personal AI</title>
+
+    <link rel="stylesheet" href="/assets/css/style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">K</div>
+            <div>
+                <h2>Kay</h2>
+                <span>Personal AI</span>
+            </div>
+        </div>
+
+        <button class="new-chat" id="newChat">
+            + New conversation
+        </button>
+
+        <div class="sidebar-label">WORKSPACE</div>
+
+        <button class="nav-item active">◈ Chats</button>
+        <button class="nav-item">◇ Memory</button>
+        <button class="nav-item">▧ Knowledge</button>
+        <button class="nav-item">⚙ Settings</button>
+
+        <div class="sidebar-bottom">
+            <div class="connection">
+                <span class="status-dot"></span>
+                <span id="connectionStatus">Connecting...</span>
+            </div>
+            <span class="version">KAY-HOME v1.1</span>
+        </div>
+
+    </aside>
+
+
+    <main class="main">
+
+        <header class="topbar">
+
+            <div>
+                <span class="top-label">YOUR PERSONAL ASSISTANT</span>
+                <h3>Conversation</h3>
+            </div>
+
+            <div class="top-actions">
+
+                <select id="modelSelect">
+                    <option value="kay:latest">kay:latest</option>
+                </select>
+
+                <button id="monitorToggle" class="monitor-toggle">
+                    <span class="monitor-dot"></span>
+                    <span id="monitorCompactText">Context: --%</span>
+                    <span>⌄</span>
+                </button>
+
+                <button id="thinkingToggle" class="thinking-toggle active">
+                    Thinking: ON
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <section class="monitor-dashboard" id="monitorDashboard" hidden>
+
+            <div class="monitor-heading">
+                <div>
+                    <span class="top-label">KAY SYSTEM MONITOR</span>
+                    <h3>Context & Resource Usage</h3>
+                </div>
+
+                <button id="monitorClose" class="monitor-close">
+                    ×
+                </button>
+            </div>
+
+            <div class="monitor-grid">
+
+                <div class="monitor-card">
+                    <span class="monitor-label">Context usage</span>
+                    <strong id="contextUsage">--%</strong>
+                    <div class="monitor-progress">
+                        <div id="contextProgress"></div>
+                    </div>
+                    <small id="contextTokens">0 / 8,192 tokens</small>
+                </div>
+
+                <div class="monitor-card">
+                    <span class="monitor-label">Input tokens</span>
+                    <strong id="inputTokens">0</strong>
+                    <small>Ollama prompt evaluation</small>
+                </div>
+
+                <div class="monitor-card">
+                    <span class="monitor-label">Output tokens</span>
+                    <strong id="outputTokens">0</strong>
+                    <small>Generated response</small>
+                </div>
+
+                <div class="monitor-card">
+                    <span class="monitor-label">Thinking tokens</span>
+                    <strong id="thinkingTokens">0</strong>
+                    <small>Estimated separately</small>
+                </div>
+
+            </div>
+
+            <div class="monitor-columns">
+
+                <div class="monitor-section">
+                    <h4>Context breakdown</h4>
+
+                    <div class="breakdown-row">
+                        <span>System instructions</span>
+                        <strong id="systemTokens">0</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Conversation history</span>
+                        <strong id="historyTokens">0</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Current prompt</span>
+                        <strong id="currentTokens">0</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Tool results</span>
+                        <strong id="toolTokens">0</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Other / formatting overhead</span>
+                        <strong id="otherTokens">Not measured</strong>
+                    </div>
+
+                    <small class="monitor-note">
+                        Category figures are estimates, not exact tokenizer counts.
+                    </small>
+                </div>
+
+
+                <div class="monitor-section">
+                    <h4>Generation performance</h4>
+
+                    <div class="breakdown-row">
+                        <span>Generation speed</span>
+                        <strong id="generationSpeed">0 tok/s</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Total duration</span>
+                        <strong id="generationDuration">0 ms</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Model loading</span>
+                        <strong id="loadDuration">0 ms</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Prompt evaluation</span>
+                        <strong id="promptDuration">0 ms</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Tool calls detected</span>
+                        <strong id="toolCalls">0</strong>
+                    </div>
+
+                    <div class="breakdown-row">
+                        <span>Tool result size</span>
+                        <strong id="toolResultSize">0 bytes</strong>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="monitor-history">
+
+                <div class="monitor-history-heading">
+                    <h4>Saved statistics</h4>
+                    <button id="refreshMonitor">Refresh</button>
+                </div>
+
+                <div class="monitor-totals">
+                    <div>
+                        <small>Total generations</small>
+                        <strong id="totalGenerations">0</strong>
+                    </div>
+
+                    <div>
+                        <small>Total input tokens</small>
+                        <strong id="totalInput">0</strong>
+                    </div>
+
+                    <div>
+                        <small>Total output tokens</small>
+                        <strong id="totalOutput">0</strong>
+                    </div>
+
+                    <div>
+                        <small>Total thinking estimates</small>
+                        <strong id="totalThinking">0</strong>
+                    </div>
+                </div>
+
+                <div id="monitorHistory" class="monitor-history-list">
+                    No saved activity yet.
+                </div>
+
+            </div>
+
+            <div class="monitor-footer">
+                Statistics are saved locally in Kay-Home.
+            </div>
+
+        </section>
+
+
+        <section class="chat-area" id="chatArea">
+
+            <div class="welcome" id="welcome">
+                <div class="welcome-icon">K</div>
+                <h1>How can I help you today?</h1>
+                <p>I'm Kay. Your personal AI assistant.</p>
+            </div>
+
+            <div id="messages" class="messages"></div>
+
+        </section>
+
+
+        <footer class="composer-area">
+
+            <div class="composer">
+
+                <textarea
+                    id="messageInput"
+                    placeholder="Message Kay..."
+                    rows="1"
+                ></textarea>
+
+                <button id="sendButton" class="send-button" title="Send message">
+                    ↑
+                </button>
+
+            </div>
+
+            <div class="composer-note">
+                Kay runs locally through Ollama.
+            </div>
+
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="/assets/js/app.js"></script>
+
+</body>
+</html>
