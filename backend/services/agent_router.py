@@ -465,13 +465,7 @@ async def route_agent_with_fallback(
         "conversation": "chat",
         "ambiguous": "chat",
     }
-
-    # Ordinary conversations go directly to the chat agent.
-    if rule_decision.intent == "conversation":
-        return AgentDecision(
-            name="chat",
-            reason=rule_decision.reason
-        )
+    
 
     # Clear rule-based decisions do not need another model call.
     if rule_decision.confidence >= 0.80:
@@ -486,6 +480,16 @@ async def route_agent_with_fallback(
             messages,
             model=model
         )
+
+        # Reject uncertain LLM classifications.
+        if llm_decision.confidence < 0.70:
+            return AgentDecision(
+                name="chat",
+                reason=(
+                    "LLM confidence was too low. "
+                    "Defaulting to chat."
+                )
+            )
 
         return AgentDecision(
             name=intent_to_agent.get(llm_decision.intent, "chat"),

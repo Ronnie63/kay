@@ -230,3 +230,25 @@ async def test_conversation_skips_llm_fallback():
 
     assert decision.name == "chat"
     mock_llm.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_low_confidence_llm_result_falls_back_to_chat():
+    messages = [
+        {"role": "user", "content": "Help"}
+    ]
+
+    llm_result = IntentDecision(
+        intent="coding",
+        confidence=0.30,
+        reason="Possibly a coding request.",
+    )
+
+    with patch(
+        "backend.services.agent_router.classify_intent_with_llm",
+        new_callable=AsyncMock,
+        return_value=llm_result,
+    ):
+        decision = await route_agent_with_fallback(messages)
+
+    assert decision.name == "chat"
+    assert "low" in decision.reason.lower()
