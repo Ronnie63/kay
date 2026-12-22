@@ -215,3 +215,18 @@ async def test_invalid_llm_classification_falls_back_safely():
 
     assert decision.name == "chat"
     assert decision.reason
+
+@pytest.mark.asyncio
+async def test_conversation_skips_llm_fallback():
+    messages = [
+        {"role": "user", "content": "How are you, Kay?"}
+    ]
+
+    with patch(
+        "backend.services.agent_router.classify_intent_with_llm",
+        new_callable=AsyncMock,
+    ) as mock_llm:
+        decision = await route_agent_with_fallback(messages)
+
+    assert decision.name == "chat"
+    mock_llm.assert_not_awaited()

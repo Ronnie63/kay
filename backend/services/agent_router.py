@@ -466,6 +466,13 @@ async def route_agent_with_fallback(
         "ambiguous": "chat",
     }
 
+    # Ordinary conversations go directly to the chat agent.
+    if rule_decision.intent == "conversation":
+        return AgentDecision(
+            name="chat",
+            reason=rule_decision.reason
+        )
+
     # Clear rule-based decisions do not need another model call.
     if rule_decision.confidence >= 0.80:
         return AgentDecision(
