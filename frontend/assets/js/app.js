@@ -70,29 +70,28 @@ function stopGeneration() {
 }
 
 
-// ---------------- CHAT HELPERS ----------------
 // ---------------- MARKDOWN RENDERING ----------------
 
-function renderAssistantMarkdown(element, markdown) {
-    async function copyToClipboard(text, button) {
-        try {
-            await navigator.clipboard.writeText(text);
+async function copyToClipboard(text, button) {
+    try {
+        await navigator.clipboard.writeText(text);
+        
+        const originalText = button.textContent;
+        button.textContent = "Copied!";
 
-            const originalText = button.textContent;
-            button.textContent = "Copied!";
-
-            setTimeout(() => {
-                button.textContent = originalText;
-            }, 1500);
-
-        } catch (error) {
-            console.error("Copy failed:", error);
-            button.textContent = "Copy failed";
-        }
+        setTimeout(() => {
+            button.textContent = originalText;
+        }, 1500);
+        
+    } catch (error) {
+        console.error("Copy failed:", error);
+        button.textContent = "Copy failed";
     }
+}
+// ---------------- CHAT HELPERS ----------------
+function renderAssistantMarkdown(element, markdown) {
     if (!element) return;
 
-    // Preserve original Markdown for the response Copy button.
     element.dataset.markdown = markdown;
 
     if (
@@ -111,14 +110,12 @@ function renderAssistantMarkdown(element, markdown) {
 
         element.innerHTML = DOMPurify.sanitize(html);
 
-        // Add individual Copy buttons to code blocks.
         element.querySelectorAll("pre").forEach(pre => {
             const button = document.createElement("button");
 
             button.className = "code-copy-button";
-            button.textContent = "Copy";
             button.type = "button";
-            button.title = "Copy code";
+            button.textContent = "Copy";
 
             button.addEventListener("click", () => {
                 const code = pre.querySelector("code");
@@ -186,14 +183,51 @@ function createMessage(role) {
     content.className = "message-content";
     content.textContent = "Thinking...";
 
+    let responseStatus = null;
+    let responseActions = null; 
+
+    if (role === "assistant") {
+        responseStatus = document.createElement("div");
+        responseStatus.className = "response-status";
+        responseStatus.textContent = "Generating...";
+
+        responseActions = document.createElement("div");
+        responseActions.className = "response-actions";
+        responseActions.hidden = true;
+
+        const copyButton = document.createElement("button");
+        copyButton.className = "response-copy-button";
+        copyButton.type = "button";
+        copyButton.textContent = "Copy";
+
+        copyButton.addEventListener("click", () => {
+            copyToClipboard(
+                content.dataset.markdown || "",
+                copyButton
+            );
+        });
+
+        const moreIndicator = document.createElement("span");
+        moreIndicator.className = "response-more-indicator";
+        moreIndicator.textContent = "···";
+
+        responseActions.append(copyButton, moreIndicator);
+    }
+
     wrapper.append(label, thinkingBox, content);
+
+    if (role === "assistant") {
+        wrapper.append(responseStatus, responseActions);
+    }
     messagesContainer.appendChild(wrapper);
 
     return {
         wrapper,
         content,
         thinkingBody,
-        thinkingHeader
+        thinkingHeader,
+        responseStatus,
+        responseActions
     };
 }
 
@@ -682,6 +716,15 @@ async function sendMessage() {
     } finally {
         activeController = null;
         isGenerating = false;
+        
+        if (assistantUI.responseStatus) {
+            assistantUI.responseStatus.textContent =
+                answerText.trim() ? "Finished" : "Stopped";
+        }
+
+        if (assistantUI.responseActions && answerText.trim()) {
+            assistantUI.responseActions.hidden = false;
+        }
 
         updateSendButton(false);
 

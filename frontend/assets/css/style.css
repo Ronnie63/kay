@@ -654,6 +654,75 @@ select,
     margin-bottom: 9px;
 }
 
+/* Response status */
+
+.response-status {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 8px;
+}
+
+/* Response toolbar */
+
+.response-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 12px;
+}
+
+.response-actions[hidden] {
+    display: none;
+}
+
+.response-copy-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 9px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.response-copy-button:hover {
+    background: var(--panel-hover);
+    color: var(--text);
+}
+
+.response-more-indicator {
+    color: var(--muted);
+    font-size: 19px;
+    letter-spacing: 2px;
+}
+
+/* Code block copy button */
+
+.assistant .message-content pre {
+    position: relative;
+    padding-top: 42px;
+}
+
+.code-copy-button {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.code-copy-button:hover {
+    background: var(--panel-hover);
+    color: var(--text);
+}
+
 /* Thinking */
 
 .thinking-box {
@@ -764,6 +833,69 @@ textarea::placeholder {
     font-size: 10px;
     color: var(--muted);
     margin-top: 12px;
+}
+
+/* Response status */
+.response-status {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 8px;
+}
+
+/* Response actions */
+.response-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 10px;
+}
+
+.response-actions[hidden] {
+    display: none;
+}
+
+.response-copy-button {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 6px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.response-copy-button:hover {
+    background: var(--panel-hover);
+    color: var(--text);
+}
+
+.response-more-indicator {
+    color: var(--muted);
+    font-size: 19px;
+    letter-spacing: 2px;
+}
+
+/* Code copy button */
+.assistant .message-content pre {
+    position: relative;
+    padding-top: 42px;
+}
+
+.code-copy-button {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.code-copy-button:hover {
+    background: var(--panel-hover);
+    color: var(--text);
 }
 
 /* Responsive */
