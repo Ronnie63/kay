@@ -1,3 +1,5 @@
+
+import re
 from dataclasses import dataclass
 
 
@@ -5,7 +7,6 @@ from dataclasses import dataclass
 class AgentDecision:
     name: str
     reason: str
-
 
 AGENTS = {
     "chat": {
@@ -25,121 +26,151 @@ AGENTS = {
     }
 }
 
-
 KEYWORDS = {
     "coding": (
-        "debug", 
-        "debugging", 
-        "traceback", 
+        "debug",
+        "debugging",
+        "traceback",
         "exception",
-        "python", 
-        "javascript", 
-        "typescript", 
-        "html", 
+        "python",
+        "javascript",
+        "typescript",
+        "html",
         "css",
-        "flutter", 
-        "dart", 
-        "fastapi", 
-        "sql", 
+        "flutter",
+        "dart",
+        "fastapi",
+        "sql",
         "database",
-        "function", 
-        "class", 
-        "code", 
-        "coding", 
+        "function",
+        "class",
+        "code",
+        "coding",
         "programming",
-        "implement", 
-        "refactor", 
-        "fix this", 
-        "error", "bug",
-        "terminal", 
-        "command line", 
-        "git", 
-        "github", 
+        "implement",
+        "refactor",
+        "fix this",
+        "error",
+        "bug",
+        "terminal",
+        "command line",
+        "git",
+        "github",
         "ollama",
-        "endpoint", 
-        "backend", 
-        "frontend", 
-        "script", 
+        "endpoint",
+        "backend",
+        "frontend",
+        "script",
         "api"
     ),
 
     "research": (
         "search for",
-        "research", 
-        "find sources", 
+        "research",
+        "find sources",
         "latest information",
-        "current information", 
-        "evidence", 
+        "current information",
+        "evidence",
         "academic paper",
-        "research paper", 
-        "citation", 
+        "research paper",
+        "citation",
         "cite sources",
-        "sources", 
-        "survey", 
-        "statistics", 
+        "sources",
+        "survey",
+        "statistics",
         "fact check",
-        "investigate", 
-        "literature review", 
+        "investigate",
+        "literature review",
         "news",
-        "look up", 
+        "look up",
         "compare sources"
     ),
 
     "creative": (
-        "write a story", 
-        "story", 
-        "poem", 
+        "write a story",
+        "story",
+        "poem",
         "brainstorm",
-        "character", 
-        "worldbuilding", 
+        "character",
+        "worldbuilding",
         "creative writing",
-        "creative", 
-        "concept design", 
+        "creative",
+        "concept design",
         "slogan",
-        "name ideas", 
-        "dialogue", 
-        "fiction", 
+        "name ideas",
+        "dialogue",
+        "fiction",
         "plot",
-        "art direction", 
+        "art direction",
         "design ideas"
     ),
 
     "analysis": (
-        "analyze", 
-        "analysis", 
-        "explain", 
+        "analyze",
+        "analyse",
+        "analysis",
+        "explain",
         "break down",
-        "evaluate", 
-        "pros and cons", 
+        "evaluate",
         "reason",
-        "calculate", 
-        "solve", 
-        "interpret", 
+        "reasoning",
+        "calculate",
+        "solve",
+        "interpret",
         "decision",
-        "trade-off", 
-        "why does", 
-        "how does",
-        "step by step", 
-        "compare options", 
+        "step by step",
+
+        # Comparisons and evaluations
         "compare",
-        "comparison", 
+        "comparison",
+        "compare options",
+        "compare the advantages",
+        "advantages",
+        "disadvantages",
         "advantages and disadvantages",
         "pros and cons",
-        "trade-offs",
+        "pros",
+        "cons",
+        "versus",
+        "vs",
+        "trade off",
+        "trade offs",
+        "tradeoff",
         "tradeoffs",
-        "evaluate",
-        "evaluate the differences",
+        "difference between",
+        "differences between",
+
+        # Conclusions and assessments
+        "assessment",
+        "weigh the options",
+        "practical conclusion",
+        "conclusion",
+        "why does",
+        "how does"
     )
 }
 
 
 # Used only to resolve equal scores.
+# Existing agent priority is preserved.
 PRIORITY = (
     "coding",
     "research",
     "creative",
     "analysis"
 )
+
+
+def normalize_text(text: str) -> str:
+    """
+    Normalize text so punctuation and capitalization
+    do not interfere with keyword matching.
+    """
+
+    text = text.lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+
+    return f" {text.strip()} "
 
 
 def get_latest_user_message(messages: list[dict]) -> str:
@@ -167,17 +198,21 @@ def route_agent(messages: list[dict]) -> AgentDecision:
     """
     Lightweight keyword router.
 
-    It does not call another AI model.
-    It selects one agent using the latest user message.
+    - Does not call another AI model.
+    - Uses only the latest user message.
+    - Selects one agent.
+    - Falls back to chat when no keywords match.
     """
 
-    text = get_latest_user_message(messages).lower()
+    raw_text = get_latest_user_message(messages)
 
-    if not text:
+    if not raw_text:
         return AgentDecision(
             name="chat",
             reason="No user message found."
         )
+
+    text = normalize_text(raw_text)
 
     scores = {
         agent: 0
@@ -191,7 +226,9 @@ def route_agent(messages: list[dict]) -> AgentDecision:
 
     for agent, keywords in KEYWORDS.items():
         for keyword in keywords:
-            if keyword in text:
+            normalized_keyword = normalize_text(keyword)
+
+            if normalized_keyword in text:
                 scores[agent] += 1
                 matched[agent].append(keyword)
 
