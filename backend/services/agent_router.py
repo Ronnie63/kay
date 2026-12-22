@@ -10,6 +10,12 @@ class AgentDecision:
     name: str
     reason: str
 
+@dataclass(frozen=True)
+class IntentDecision:
+    intent: str
+    confidence: float
+    reason: str
+
 
 # Load routing configuration from backend/config/agent_keywords.json
 CONFIG_PATH = (
@@ -93,6 +99,196 @@ def get_latest_user_message(messages: list[dict]) -> str:
 
     return ""
 
+def detect_intent(messages: list[dict]) -> IntentDecision:
+    """
+    Detect what the user wants to accomplish.
+
+    This is intent detection only. It does not call an AI model.
+    """
+
+    raw_text = get_latest_user_message(messages)
+
+    if not raw_text:
+        return IntentDecision(
+            intent="conversation",
+            confidence=1.0,
+            reason="No user message found."
+        )
+
+    text = normalize_text(raw_text)
+
+    # 1. Coding intent
+    coding_actions = (
+        "debug",
+        "debugging",
+        "fix",
+        "refactor",
+        "implement",
+        "write code",
+        "find the error",
+        "find the bug",
+        "traceback",
+        "exception",
+    )
+
+    coding_context = (
+        "python",
+        "javascript",
+        "typescript",
+        "flutter",
+        "dart",
+        "html",
+        "css",
+        "fastapi",
+        "function",
+        "class",
+        "code",
+        "programming",
+        "database",
+        "endpoint",
+        "api",
+        "backend",
+        "frontend",
+        "script",
+        "terminal",
+        "git",
+        "github",
+        "ollama",
+    )
+
+    has_coding_action = any(
+        normalize_text(keyword) in text
+        for keyword in coding_actions
+    )
+
+    has_coding_context = any(
+        normalize_text(keyword) in text
+        for keyword in coding_context
+    )
+
+    if has_coding_action or (
+        has_coding_context
+        and any(word in text for word in (
+            " explain ",
+            " how ",
+            " what ",
+            " why ",
+            " fix ",
+            " find ",
+            " create ",
+            " build ",
+            " write ",
+        ))
+    ):
+        return IntentDecision(
+            intent="coding",
+            confidence=0.95,
+            reason="Programming or technical task detected."
+        )
+
+    # 2. Research intent
+    research_keywords = (
+        "research",
+        "find sources",
+        "latest information",
+        "current information",
+        "academic paper",
+        "research paper",
+        "citation",
+        "cite sources",
+        "fact check",
+        "investigate",
+        "literature review",
+        "statistics",
+        "survey",
+        "news",
+        "look up",
+        "search for",
+        "find information",
+        "find the latest",
+        "sources",
+    )
+
+    if any(
+        normalize_text(keyword) in text
+        for keyword in research_keywords
+    ) or text.startswith(" find "):
+        return IntentDecision(
+            intent="research",
+            confidence=0.95,
+            reason="Information retrieval or research intent detected."
+        )
+
+    # 3. Creative intent
+    creative_keywords = (
+        "write a story",
+        "story",
+        "poem",
+        "brainstorm",
+        "character",
+        "worldbuilding",
+        "creative writing",
+        "concept design",
+        "slogan",
+        "name ideas",
+        "dialogue",
+        "fiction",
+        "plot",
+        "art direction",
+        "design ideas",
+    )
+
+    if any(
+        normalize_text(keyword) in text
+        for keyword in creative_keywords
+    ):
+        return IntentDecision(
+            intent="creative",
+            confidence=0.95,
+            reason="Creative generation intent detected."
+        )
+
+    # 4. Analysis intent
+    analysis_keywords = (
+        "analyze",
+        "analyse",
+        "explain",
+        "break down",
+        "evaluate",
+        "reason",
+        "reasoning",
+        "calculate",
+        "solve",
+        "interpret",
+        "compare",
+        "comparison",
+        "advantages",
+        "disadvantages",
+        "pros and cons",
+        "versus",
+        "difference between",
+        "differences between",
+        "assessment",
+        "why does",
+        "how does",
+    )
+
+    if any(
+        normalize_text(keyword) in text
+        for keyword in analysis_keywords
+    ):
+        return IntentDecision(
+            intent="analysis",
+            confidence=0.90,
+            reason="Reasoning or problem-solving intent detected."
+        )
+
+    # 5. Default intent
+    return IntentDecision(
+        intent="conversation",
+        confidence=0.70,
+        reason="No specific task intent detected."
+    )
 
 def route_agent(messages: list[dict]) -> AgentDecision:
     """
