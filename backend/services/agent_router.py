@@ -468,10 +468,10 @@ async def route_agent_with_fallback(
     
     # Ordinary conversations do not need LLM classification.
     if rule_decision.intent == "conversation":
-    return AgentDecision(
-        name="chat",
-        reason=rule_decision.reason
-    )
+        return AgentDecision(
+            name="chat",
+            reason=rule_decision.reason
+        )
 
     # Clear rule-based decisions do not need another model call.
     if rule_decision.confidence >= 0.80:
