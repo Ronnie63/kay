@@ -1,11 +1,10 @@
-
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from typing import Optional
 
 from backend.config import (
     APP_NAME,
@@ -23,6 +22,16 @@ from backend.services.monitor_service import (
     initialize_database,
     get_summary,
     get_history
+)
+
+from backend.services.agent_router import (
+    AGENTS,
+    route_agent
+)
+
+from backend.services.instruction_loader import (
+    load_agent_instructions,
+    InstructionLoadError
 )
 
 
@@ -53,7 +62,9 @@ class ChatRequest(BaseModel):
 
 @app.get("/")
 async def home():
-    return FileResponse(ROOT_DIR / "frontend" / "index.html")
+    return FileResponse(
+        ROOT_DIR / "frontend" / "index.html"
+    )
 
 
 @app.get("/api/health")
@@ -88,6 +99,13 @@ async def models():
         )
 
 
+@app.get("/api/agents")
+async def agents():
+    return {
+        "agents": AGENTS
+    }
+
+
 @app.get("/api/monitor/summary")
 async def monitor_summary():
     return get_summary()
@@ -108,15 +126,33 @@ async def chat(request: ChatRequest):
             detail="Messages cannot be empty."
         )
 
+    # Select an agent without another model call.
+    decision = route_agent(request.messages)
+
+    # Load only the selected agent's instructions.
+    try:
+        instructions = load_agent_instructions(
+            decision.name
+        )
+
+    except InstructionLoadError as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Agent instruction error: {error}"
+        )
+
     return StreamingResponse(
         chat_stream(
             request.messages,
             request.model,
-            request.think
+            request.think,
+            system_instruction=instructions,
+            agent_name=decision.name
         ),
         media_type="application/x-ndjson",
         headers={
             "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no"
+            "X-Accel-Buffering": "no",
+            "X-Kay-Agent": decision.name
         }
     )

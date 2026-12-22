@@ -1,9 +1,13 @@
-
 import sqlite3
 import json
+
 from datetime import datetime, timezone
 
-from backend.config import MONITOR_DB, DATA_DIR, CONTEXT_WINDOW
+from backend.config import (
+    MONITOR_DB,
+    DATA_DIR,
+    CONTEXT_WINDOW
+)
 
 
 def initialize_database():
@@ -15,6 +19,7 @@ def initialize_database():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 timestamp TEXT NOT NULL,
                 model TEXT,
+                agent TEXT DEFAULT 'chat',
                 prompt_tokens INTEGER DEFAULT 0,
                 output_tokens INTEGER DEFAULT 0,
                 thinking_tokens_estimated INTEGER DEFAULT 0,
@@ -30,6 +35,20 @@ def initialize_database():
             )
         """)
 
+        # Migrate existing databases without deleting old records.
+        columns = {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(generations)"
+            ).fetchall()
+        }
+
+        if "agent" not in columns:
+            connection.execute("""
+                ALTER TABLE generations
+                ADD COLUMN agent TEXT DEFAULT 'chat'
+            """)
+
         connection.commit()
 
 
@@ -38,6 +57,7 @@ def estimate_tokens(text):
     Rough estimate only.
     This is not a Qwen tokenizer.
     """
+
     if not text:
         return 0
 
@@ -58,7 +78,10 @@ def estimate_breakdown(messages):
         content = message.get("content", "")
 
         if not isinstance(content, str):
-            content = json.dumps(content, ensure_ascii=False)
+            content = json.dumps(
+                content,
+                ensure_ascii=False
+            )
 
         tokens = estimate_tokens(content)
 
@@ -85,6 +108,7 @@ def save_generation(data):
             INSERT INTO generations (
                 timestamp,
                 model,
+                agent,
                 prompt_tokens,
                 output_tokens,
                 thinking_tokens_estimated,
@@ -98,10 +122,11 @@ def save_generation(data):
                 cancelled,
                 breakdown
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             datetime.now(timezone.utc).isoformat(),
             data.get("model"),
+            data.get("agent", "chat"),
             data.get("prompt_tokens", 0),
             data.get("output_tokens", 0),
             data.get("thinking_tokens_estimated", 0),
@@ -151,7 +176,8 @@ def get_summary():
             "context_limit": CONTEXT_WINDOW,
             "totals": dict(totals),
             "recent": [
-                dict(row) for row in recent
+                dict(row)
+                for row in recent
             ]
         }
 
@@ -169,4 +195,7 @@ def get_history():
             LIMIT 100
         """).fetchall()
 
-        return [dict(row) for row in rows]
+        return [
+            dict(row)
+            for row in rows
+        ]

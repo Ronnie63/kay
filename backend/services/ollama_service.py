@@ -1,12 +1,10 @@
-
 import asyncio
 import json
 import httpx
 
 from backend.config import (
     OLLAMA_URL,
-    DEFAULT_MODEL,
-    CONTEXT_WINDOW
+    DEFAULT_MODEL
 )
 
 from backend.services.monitor_service import (
@@ -31,12 +29,31 @@ async def get_models():
     return data.get("models", [])
 
 
-async def chat_stream(messages, model=None, think=True):
+async def chat_stream(
+    messages,
+    model=None,
+    think=True,
+    system_instruction=None,
+    agent_name="chat"
+):
     selected_model = model or DEFAULT_MODEL
+
+    # Never modify the original conversation list.
+    request_messages = list(messages)
+
+    # Add the shared and selected agent instructions.
+    if system_instruction:
+        request_messages.insert(
+            0,
+            {
+                "role": "system",
+                "content": system_instruction
+            }
+        )
 
     payload = {
         "model": selected_model,
-        "messages": messages,
+        "messages": request_messages,
         "stream": True,
         "think": think
     }
@@ -47,14 +64,17 @@ async def chat_stream(messages, model=None, think=True):
     tool_calls = 0
     tool_result_bytes = 0
 
-    for message in messages:
+    for message in request_messages:
         if message.get("role") == "tool":
             content = message.get("content", "")
-            tool_result_bytes += len(str(content).encode("utf-8"))
+            tool_result_bytes += len(
+                str(content).encode("utf-8")
+            )
 
-    prompt_estimates = estimate_breakdown(messages)
+    prompt_estimates = estimate_breakdown(
+        request_messages
+    )
 
-    final_stats = {}
     completed = False
 
     async with httpx.AsyncClient(timeout=None) as client:
@@ -73,6 +93,7 @@ async def chat_stream(messages, model=None, think=True):
 
                     try:
                         chunk = json.loads(line)
+
                     except json.JSONDecodeError:
                         yield line + "\n"
                         continue
@@ -96,29 +117,39 @@ async def chat_stream(messages, model=None, think=True):
 
                         final_stats = {
                             "model": selected_model,
+                            "agent": agent_name,
+
                             "prompt_tokens": chunk.get(
                                 "prompt_eval_count", 0
                             ),
+
                             "output_tokens": chunk.get(
                                 "eval_count", 0
                             ),
+
                             "thinking_tokens_estimated": estimate_tokens(
                                 thinking_text
                             ),
+
                             "tool_calls": tool_calls,
                             "tool_result_bytes": tool_result_bytes,
+
                             "total_duration": chunk.get(
                                 "total_duration", 0
                             ),
+
                             "load_duration": chunk.get(
                                 "load_duration", 0
                             ),
+
                             "prompt_eval_duration": chunk.get(
                                 "prompt_eval_duration", 0
                             ),
+
                             "eval_duration": chunk.get(
                                 "eval_duration", 0
                             ),
+
                             "breakdown": prompt_estimates,
                             "cancelled": False
                         }
@@ -130,30 +161,42 @@ async def chat_stream(messages, model=None, think=True):
                                     final_stats
                                 )
                             )
+
                         except Exception as error:
-                            print("Monitor storage error:", error)
+                            print(
+                                "Monitor storage error:",
+                                error
+                            )
 
                         chunk["_kay_monitor"] = final_stats
 
-                    yield json.dumps(chunk, ensure_ascii=False) + "\n"
+                    yield json.dumps(
+                        chunk,
+                        ensure_ascii=False
+                    ) + "\n"
 
         finally:
-            # Preserve partial measurements if the client stops
-            # or disconnects before Ollama finishes.
+            # Preserve partial measurements if generation stops.
             if not completed:
                 partial_stats = {
                     "model": selected_model,
+                    "agent": agent_name,
+
                     "prompt_tokens": 0,
                     "output_tokens": estimate_tokens(answer_text),
+
                     "thinking_tokens_estimated": estimate_tokens(
                         thinking_text
                     ),
+
                     "tool_calls": tool_calls,
                     "tool_result_bytes": tool_result_bytes,
+
                     "total_duration": 0,
                     "load_duration": 0,
                     "prompt_eval_duration": 0,
                     "eval_duration": 0,
+
                     "breakdown": prompt_estimates,
                     "cancelled": True
                 }
@@ -165,5 +208,9 @@ async def chat_stream(messages, model=None, think=True):
                             partial_stats
                         )
                     )
+
                 except Exception as error:
-                    print("Partial monitor storage error:", error)
+                    print(
+                        "Partial monitor storage error:",
+                        error
+                    )
