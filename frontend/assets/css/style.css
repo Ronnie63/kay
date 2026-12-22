@@ -517,6 +517,134 @@ select,
 
 .assistant .message-content {
     padding: 8px 0;
+    white-space: normal;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+/* Markdown headings */
+
+.assistant .message-content h1,
+.assistant .message-content h2,
+.assistant .message-content h3,
+.assistant .message-content h4 {
+    margin: 24px 0 12px;
+    color: var(--text);
+    line-height: 1.4;
+}
+
+.assistant .message-content h1 {
+    font-size: 25px;
+}
+
+.assistant .message-content h2 {
+    font-size: 21px;
+}
+
+.assistant .message-content h3 {
+    font-size: 18px;
+}
+
+/* Paragraphs and lists */
+
+.assistant .message-content p {
+    margin: 12px 0;
+}
+
+.assistant .message-content ul,
+.assistant .message-content ol {
+    padding-left: 25px;
+    margin: 12px 0;
+}
+
+.assistant .message-content li {
+    margin: 5px 0;
+}
+
+/* Markdown tables */
+
+.assistant .message-content table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    border-spacing: 0;
+    margin: 18px 0;
+    font-size: 13px;
+}
+
+.assistant .message-content th,
+.assistant .message-content td {
+    padding: 11px 14px;
+    border: 1px solid var(--border);
+    text-align: left;
+    min-width: 110px;
+}
+
+.assistant .message-content th {
+    background: var(--panel-hover);
+    color: var(--text);
+    font-weight: 700;
+}
+
+.assistant .message-content td {
+    background: var(--panel);
+    color: var(--text);
+}
+
+.assistant .message-content tr:hover td {
+    background: var(--panel-hover);
+}
+
+/* Code blocks */
+
+.assistant .message-content pre {
+    background: #100F16;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 15px;
+    overflow-x: auto;
+    margin: 15px 0;
+}
+
+.assistant .message-content pre code {
+    background: transparent;
+    padding: 0;
+    font-size: 12px;
+}
+
+.assistant .message-content code {
+    background: var(--panel-hover);
+    border-radius: 4px;
+    padding: 2px 5px;
+    font-family: Consolas, monospace;
+    font-size: 0.9em;
+}
+
+/* Blockquotes */
+
+.assistant .message-content blockquote {
+    border-left: 3px solid var(--accent);
+    margin: 15px 0;
+    padding: 5px 15px;
+    color: var(--muted);
+    background: var(--panel);
+}
+
+/* Links */
+
+.assistant .message-content a {
+    color: var(--accent-hover);
+    text-decoration: underline;
+}
+
+/* Horizontal separators */
+
+.assistant .message-content hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 22px 0;
 }
 
 .assistant-label {

@@ -71,6 +71,32 @@ function stopGeneration() {
 
 
 // ---------------- CHAT HELPERS ----------------
+// ---------------- MARKDOWN RENDERING ----------------
+
+function renderAssistantMarkdown(element, markdown) {
+    if (!element) return;
+
+    // Fallback if external libraries are unavailable.
+    if (
+        typeof marked === "undefined" ||
+        typeof DOMPurify === "undefined"
+    ) {
+        element.textContent = markdown;
+        return;
+    }
+
+    try {
+        const html = marked.parse(markdown, {
+            gfm: true,
+            breaks: true
+        });
+
+        element.innerHTML = DOMPurify.sanitize(html);
+    } catch (error) {
+        console.error("Markdown rendering error:", error);
+        element.textContent = markdown;
+    }
+}
 
 function scrollToBottom() {
     chatArea.scrollTop = chatArea.scrollHeight;
@@ -536,11 +562,15 @@ async function sendMessage() {
                 }
 
                 if (answerText) {
-                    assistantUI.content.textContent = answerText;
+                    renderAssistantMarkdown(
+                        assistantUI.content,
+                        answerText
+                    );
 
                     liveOutputEstimate = Math.ceil(
                         answerText.length / 4
                     );
+
                 } else if (thinkingText) {
                     assistantUI.content.textContent = "Thinking...";
                 }
@@ -565,7 +595,11 @@ async function sendMessage() {
             }
 
             assistantUI.thinkingBody.textContent = thinkingText;
-            assistantUI.content.textContent = answerText;
+            
+            renderAssistantMarkdown(
+                assistantUI.content,
+                answerText
+            );
         }
 
         if (!receivedData) {
