@@ -1,6 +1,8 @@
 
+import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -8,164 +10,60 @@ class AgentDecision:
     name: str
     reason: str
 
-AGENTS = {
-    "chat": {
-        "description": "Casual conversations and general questions."
-    },
-    "coding": {
-        "description": "Programming, debugging, and technical implementation."
-    },
-    "research": {
-        "description": "Research, fact-checking, sources, and comparisons."
-    },
-    "creative": {
-        "description": "Creative writing, brainstorming, and conceptual design."
-    },
-    "analysis": {
-        "description": "Reasoning, explanations, evaluation, and problem-solving."
-    }
-}
 
-KEYWORDS = {
-    "coding": (
-        "debug",
-        "debugging",
-        "traceback",
-        "exception",
-        "python",
-        "javascript",
-        "typescript",
-        "html",
-        "css",
-        "flutter",
-        "dart",
-        "fastapi",
-        "sql",
-        "database",
-        "function",
-        "class",
-        "code",
-        "coding",
-        "programming",
-        "implement",
-        "refactor",
-        "fix this",
-        "error",
-        "bug",
-        "terminal",
-        "command line",
-        "git",
-        "github",
-        "ollama",
-        "endpoint",
-        "backend",
-        "frontend",
-        "script",
-        "api"
-    ),
-
-    "research": (
-        "search for",
-        "research",
-        "find sources",
-        "latest information",
-        "current information",
-        "evidence",
-        "academic paper",
-        "research paper",
-        "citation",
-        "cite sources",
-        "sources",
-        "survey",
-        "statistics",
-        "fact check",
-        "investigate",
-        "literature review",
-        "news",
-        "look up",
-        "compare sources"
-    ),
-
-    "creative": (
-        "write a story",
-        "story",
-        "poem",
-        "brainstorm",
-        "character",
-        "worldbuilding",
-        "creative writing",
-        "creative",
-        "concept design",
-        "slogan",
-        "name ideas",
-        "dialogue",
-        "fiction",
-        "plot",
-        "art direction",
-        "design ideas"
-    ),
-
-    "analysis": (
-        "analyze",
-        "analyse",
-        "analysis",
-        "explain",
-        "break down",
-        "evaluate",
-        "reason",
-        "reasoning",
-        "calculate",
-        "solve",
-        "interpret",
-        "decision",
-        "step by step",
-
-        # Comparisons and evaluations
-        "compare",
-        "comparison",
-        "compare options",
-        "compare the advantages",
-        "advantages",
-        "disadvantages",
-        "advantages and disadvantages",
-        "pros and cons",
-        "pros",
-        "cons",
-        "versus",
-        "vs",
-        "trade off",
-        "trade offs",
-        "tradeoff",
-        "tradeoffs",
-        "difference between",
-        "differences between",
-
-        # Conclusions and assessments
-        "assessment",
-        "weigh the options",
-        "practical conclusion",
-        "conclusion",
-        "why does",
-        "how does"
-    )
-}
-
-
-# Used only to resolve equal scores.
-# Existing agent priority is preserved.
-PRIORITY = (
-    "coding",
-    "research",
-    "creative",
-    "analysis"
+# Load routing configuration from backend/config/agent_keywords.json
+CONFIG_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "config"
+    / "agent_keywords.json"
 )
 
 
+def load_router_config() -> dict:
+    """Load agent descriptions, keywords, and priority from JSON."""
+
+    try:
+        with CONFIG_PATH.open("r", encoding="utf-8") as file:
+            config = json.load(file)
+
+    except FileNotFoundError as error:
+        raise RuntimeError(
+            f"Agent configuration file not found: {CONFIG_PATH}"
+        ) from error
+
+    except json.JSONDecodeError as error:
+        raise RuntimeError(
+            f"Invalid JSON in agent configuration: {error}"
+        ) from error
+
+    if not isinstance(config.get("agents"), dict):
+        raise ValueError("Agent configuration must contain an agents object.")
+
+    if not isinstance(config.get("priority"), list):
+        raise ValueError("Agent configuration must contain a priority list.")
+
+    return config
+
+
+CONFIG = load_router_config()
+AGENTS = CONFIG["agents"]
+PRIORITY = tuple(CONFIG["priority"])
+
+KEYWORDS = {
+    agent: tuple(details.get("keywords", []))
+    for agent, details in AGENTS.items()
+}
+
+# Validate that every prioritized agent exists.
+for agent in PRIORITY:
+    if agent not in AGENTS:
+        raise ValueError(
+            f"Agent '{agent}' is listed in priority but missing from agents."
+        )
+
+
 def normalize_text(text: str) -> str:
-    """
-    Normalize text so punctuation and capitalization
-    do not interfere with keyword matching.
-    """
+    """Normalize text for consistent keyword matching."""
 
     text = text.lower()
     text = re.sub(r"[^a-z0-9]+", " ", text)
@@ -174,6 +72,8 @@ def normalize_text(text: str) -> str:
 
 
 def get_latest_user_message(messages: list[dict]) -> str:
+    """Retrieve the latest user message."""
+
     for message in reversed(messages):
         if message.get("role") != "user":
             continue
@@ -196,11 +96,12 @@ def get_latest_user_message(messages: list[dict]) -> str:
 
 def route_agent(messages: list[dict]) -> AgentDecision:
     """
-    Lightweight keyword router.
+    Select an agent using keywords loaded from JSON.
 
     - Does not call another AI model.
     - Uses only the latest user message.
-    - Selects one agent.
+    - Selects one agent based on keyword scores.
+    - Uses JSON priority to resolve equal scores.
     - Falls back to chat when no keywords match.
     """
 
@@ -224,8 +125,8 @@ def route_agent(messages: list[dict]) -> AgentDecision:
         for agent in PRIORITY
     }
 
-    for agent, keywords in KEYWORDS.items():
-        for keyword in keywords:
+    for agent in PRIORITY:
+        for keyword in KEYWORDS.get(agent, ()):
             normalized_keyword = normalize_text(keyword)
 
             if normalized_keyword in text:
