@@ -1,5 +1,6 @@
 
 import pytest
+from unittest.mock import AsyncMock, patch
 
 from backend.services.agent_router import (
     AgentDecision,
@@ -8,6 +9,8 @@ from backend.services.agent_router import (
     get_latest_user_message,
     normalize_text,
     route_agent,
+    classify_intent_with_llm,
+    route_agent_with_fallback,
 )
 
 
@@ -104,3 +107,111 @@ def test_get_latest_user_message_supports_text_parts():
 
 def test_normalize_text_lowercases_and_removes_punctuation():
     assert normalize_text("Fix THIS_code!") == " fix this code "
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Help",
+        "Continue",
+        "Go ahead",
+        "Do it",
+        "Make it better",
+        "Next step",
+    ],
+)
+def test_detect_intent_handles_ambiguous_prompts(prompt):
+    decision = detect_intent([
+        {"role": "user", "content": prompt}
+    ])
+
+    assert decision.intent == "ambiguous"
+    assert decision.confidence == 0.40
+
+
+def test_route_agent_handles_ambiguous_prompts():
+    decision = route_agent([
+        {"role": "user", "content": "Help"}
+    ])
+
+    assert decision.name == "chat"
+    assert decision.reason
+
+
+@pytest.mark.asyncio
+async def test_clear_intent_skips_llm_fallback():
+    messages = [
+        {"role": "user", "content": "Fix this Python function"}
+    ]
+
+    with patch(
+        "backend.services.agent_router.classify_intent_with_llm",
+        new_callable=AsyncMock,
+    ) as mock_llm:
+        decision = await route_agent_with_fallback(messages)
+
+    assert decision.name == "coding"
+    mock_llm.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_uncertain_intent_calls_llm_fallback():
+    messages = [
+        {"role": "user", "content": "Help"}
+    ]
+
+    llm_result = IntentDecision(
+        intent="coding",
+        confidence=0.95,
+        reason="The user wants coding assistance.",
+    )
+
+    with patch(
+        "backend.services.agent_router.classify_intent_with_llm",
+        new_callable=AsyncMock,
+        return_value=llm_result,
+    ) as mock_llm:
+        decision = await route_agent_with_fallback(messages)
+
+    assert decision.name == "coding"
+    mock_llm.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_llm_failure_falls_back_to_rule_based_routing():
+    messages = [
+        {"role": "user", "content": "Help"}
+    ]
+
+    with patch(
+        "backend.services.agent_router.classify_intent_with_llm",
+        new_callable=AsyncMock,
+        side_effect=Exception("Ollama unavailable"),
+    ):
+        decision = await route_agent_with_fallback(messages)
+
+    assert decision.name == "chat"
+    assert "fallback" in decision.reason.lower()
+
+
+@pytest.mark.asyncio
+async def test_invalid_llm_classification_falls_back_safely():
+    messages = [
+        {"role": "user", "content": "Help"}
+    ]
+
+    invalid_result = IntentDecision(
+        intent="unknown",
+        confidence=0.95,
+        reason="Invalid classification.",
+    )
+
+    with patch(
+        "backend.services.agent_router.classify_intent_with_llm",
+        new_callable=AsyncMock,
+        return_value=invalid_result,
+    ):
+        decision = await route_agent_with_fallback(messages)
+
+    assert decision.name == "chat"
+    assert decision.reason

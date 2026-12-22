@@ -3,7 +3,12 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+import httpx
 
+from backend.config import (
+    OLLAMA_URL,
+    DEFAULT_MODEL
+)
 
 @dataclass(frozen=True)
 class AgentDecision:
@@ -116,6 +121,26 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
         )
 
     text = normalize_text(raw_text)
+
+    # 1. Detect ambiguous requests
+    ambiguous_phrases = (
+        "help",
+        "help me",
+        "continue",
+        "go ahead",
+        "do it",
+        "make it better",
+        "improve it",
+        "what now",
+        "next step",
+    )
+
+    if text.strip() in ambiguous_phrases:
+        return IntentDecision(
+            intent="ambiguous",
+            confidence=0.40,
+            reason="The request is too vague to determine a specific task."
+        )
 
     # 1. Coding intent
     coding_actions = (
@@ -291,6 +316,105 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
     )
 
 
+
+async def classify_intent_with_llm(
+    messages: list[dict],
+    model: str | None = None
+) -> IntentDecision:
+    """
+    Use Ollama to classify an uncertain user request.
+    """
+
+    latest_message = get_latest_user_message(messages)
+
+    if not latest_message:
+        return IntentDecision(
+            intent="conversation",
+            confidence=1.0,
+            reason="No user message found."
+        )
+
+    system_prompt = """
+You are Kay's intent classification system.
+
+Classify the user's request into exactly one category:
+
+- chat: casual conversation or general questions
+- coding: programming, debugging, or implementation
+- research: research, fact-checking, or information gathering
+- creative: creative writing, brainstorming, or conceptual design
+- analysis: reasoning, comparisons, explanations, or evaluation
+
+Return only valid JSON using this structure:
+
+{
+    "intent": "one category",
+    "confidence": 0.0,
+    "reason": "short explanation"
+}
+
+Confidence must be between 0.0 and 1.0.
+Do not answer the user's actual request.
+"""
+
+    payload = {
+        "model": model or DEFAULT_MODEL,
+        "messages": [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": latest_message
+            }
+        ],
+        "stream": False,
+        "format": "json",
+        "options": {
+            "temperature": 0
+        }
+    }
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(
+            f"{OLLAMA_URL}/api/chat",
+            json=payload
+        )
+
+        response.raise_for_status()
+
+    data = response.json()
+    content = data.get("message", {}).get("content", "")
+
+    result = json.loads(content)
+
+    allowed_intents = {
+        "chat",
+        "coding",
+        "research",
+        "creative",
+        "analysis"
+    }
+
+    intent = result.get("intent")
+    confidence = float(result.get("confidence", 0.0))
+    reason = str(result.get("reason", "LLM classification."))
+
+    if intent not in allowed_intents:
+        raise ValueError("Ollama returned an invalid intent.")
+
+    if not 0.0 <= confidence <= 1.0:
+        raise ValueError("Ollama returned an invalid confidence score.")
+
+    return IntentDecision(
+        intent=intent,
+        confidence=confidence,
+        reason=reason
+    )
+
+
+
 def route_agent(messages: list[dict]) -> AgentDecision:
     """
     Select an agent using the detected user intent.
@@ -308,6 +432,7 @@ def route_agent(messages: list[dict]) -> AgentDecision:
         "creative": "creative",
         "analysis": "analysis",
         "conversation": "chat",
+        "ambiguous": "chat",
     }
 
     agent_name = intent_to_agent.get(
@@ -319,3 +444,53 @@ def route_agent(messages: list[dict]) -> AgentDecision:
         name=agent_name,
         reason=intent.reason
     )
+
+
+async def route_agent_with_fallback(
+    messages: list[dict],
+    model: str | None = None
+) -> AgentDecision:
+    """
+    Route using rule-based intent detection first.
+    Use Ollama when the detected intent is uncertain.
+    """
+
+    rule_decision = detect_intent(messages)
+
+    intent_to_agent = {
+        "coding": "coding",
+        "research": "research",
+        "creative": "creative",
+        "analysis": "analysis",
+        "conversation": "chat",
+        "ambiguous": "chat",
+    }
+
+    # Clear rule-based decisions do not need another model call.
+    if rule_decision.confidence >= 0.80:
+        return AgentDecision(
+            name=intent_to_agent.get(rule_decision.intent, "chat"),
+            reason=rule_decision.reason
+        )
+
+    # Ask Ollama when the rule-based result is uncertain.
+    try:
+        llm_decision = await classify_intent_with_llm(
+            messages,
+            model=model
+        )
+
+        return AgentDecision(
+            name=intent_to_agent.get(llm_decision.intent, "chat"),
+            reason=f"LLM fallback: {llm_decision.reason}"
+        )
+
+    except Exception as error:
+        # Preserve the rule-based decision if Ollama fails.
+        return AgentDecision(
+            name=intent_to_agent.get(rule_decision.intent, "chat"),
+            reason=(
+                f"{rule_decision.reason} "
+                f"LLM fallback unavailable: {error}"
+            )
+        )

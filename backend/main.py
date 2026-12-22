@@ -26,7 +26,7 @@ from backend.services.monitor_service import (
 
 from backend.services.agent_router import (
     AGENTS,
-    route_agent
+    route_agent_with_fallback
 )
 
 from backend.services.instruction_loader import (
@@ -126,8 +126,8 @@ async def chat(request: ChatRequest):
             detail="Messages cannot be empty."
         )
 
-    # Select an agent without another model call.
-    decision = route_agent(request.messages)
+    # Select an agent using rule-based detection with LLM fallback.
+    decision = await route_agent_with_fallback(request.messages, request.model)
 
     # Load only the selected agent's instructions.
     try:
