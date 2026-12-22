@@ -290,57 +290,32 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
         reason="No specific task intent detected."
     )
 
+
 def route_agent(messages: list[dict]) -> AgentDecision:
     """
-    Select an agent using keywords loaded from JSON.
+    Select an agent using the detected user intent.
 
-    - Does not call another AI model.
-    - Uses only the latest user message.
-    - Selects one agent based on keyword scores.
-    - Uses JSON priority to resolve equal scores.
-    - Falls back to chat when no keywords match.
+    - Uses detect_intent() to identify the task.
+    - Maps detected intents to available agents.
+    - Falls back to chat for general conversation.
     """
 
-    raw_text = get_latest_user_message(messages)
+    intent = detect_intent(messages)
 
-    if not raw_text:
-        return AgentDecision(
-            name="chat",
-            reason="No user message found."
-        )
-
-    text = normalize_text(raw_text)
-
-    scores = {
-        agent: 0
-        for agent in PRIORITY
+    intent_to_agent = {
+        "coding": "coding",
+        "research": "research",
+        "creative": "creative",
+        "analysis": "analysis",
+        "conversation": "chat",
     }
 
-    matched = {
-        agent: []
-        for agent in PRIORITY
-    }
-
-    for agent in PRIORITY:
-        for keyword in KEYWORDS.get(agent, ()):
-            normalized_keyword = normalize_text(keyword)
-
-            if normalized_keyword in text:
-                scores[agent] += 1
-                matched[agent].append(keyword)
-
-    best_agent = max(
-        PRIORITY,
-        key=lambda agent: scores[agent]
+    agent_name = intent_to_agent.get(
+        intent.intent,
+        "chat"
     )
 
-    if scores[best_agent] == 0:
-        return AgentDecision(
-            name="chat",
-            reason="General conversation."
-        )
-
     return AgentDecision(
-        name=best_agent,
-        reason=", ".join(matched[best_agent][:3])
+        name=agent_name,
+        reason=intent.reason
     )
