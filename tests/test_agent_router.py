@@ -23,6 +23,13 @@ from backend.services.agent_router import (
         ("Hello Kay", "chat"),
     ],
 )
+def test_route_agent_selects_expected_agent(prompt, expected_agent):
+    decision = route_agent([{"role": "user", "content": prompt}])
+
+    assert isinstance(decision, AgentDecision)
+    assert decision.name == expected_agent
+    assert decision.reason
+
 
 @pytest.mark.parametrize(
     ("prompt", "expected_intent"),
@@ -46,13 +53,6 @@ def test_detect_intent(prompt, expected_intent):
     assert isinstance(decision, IntentDecision)
     assert decision.intent == expected_intent
     assert 0.0 <= decision.confidence <= 1.0
-    assert decision.reason
-
-def test_route_agent_selects_expected_agent(prompt, expected_agent):
-    decision = route_agent([{"role": "user", "content": prompt}])
-
-    assert isinstance(decision, AgentDecision)
-    assert decision.name == expected_agent
     assert decision.reason
 
 
