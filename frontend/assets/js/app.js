@@ -74,9 +74,27 @@ function stopGeneration() {
 // ---------------- MARKDOWN RENDERING ----------------
 
 function renderAssistantMarkdown(element, markdown) {
+    async function copyToClipboard(text, button) {
+        try {
+            await navigator.clipboard.writeText(text);
+
+            const originalText = button.textContent;
+            button.textContent = "Copied!";
+
+            setTimeout(() => {
+                button.textContent = originalText;
+            }, 1500);
+
+        } catch (error) {
+            console.error("Copy failed:", error);
+            button.textContent = "Copy failed";
+        }
+    }
     if (!element) return;
 
-    // Fallback if external libraries are unavailable.
+    // Preserve original Markdown for the response Copy button.
+    element.dataset.markdown = markdown;
+
     if (
         typeof marked === "undefined" ||
         typeof DOMPurify === "undefined"
@@ -92,6 +110,28 @@ function renderAssistantMarkdown(element, markdown) {
         });
 
         element.innerHTML = DOMPurify.sanitize(html);
+
+        // Add individual Copy buttons to code blocks.
+        element.querySelectorAll("pre").forEach(pre => {
+            const button = document.createElement("button");
+
+            button.className = "code-copy-button";
+            button.textContent = "Copy";
+            button.type = "button";
+            button.title = "Copy code";
+
+            button.addEventListener("click", () => {
+                const code = pre.querySelector("code");
+
+                copyToClipboard(
+                    code ? code.textContent : pre.textContent,
+                    button
+                );
+            });
+
+            pre.appendChild(button);
+        });
+
     } catch (error) {
         console.error("Markdown rendering error:", error);
         element.textContent = markdown;
@@ -595,7 +635,7 @@ async function sendMessage() {
             }
 
             assistantUI.thinkingBody.textContent = thinkingText;
-            
+
             renderAssistantMarkdown(
                 assistantUI.content,
                 answerText
