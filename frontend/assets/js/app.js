@@ -227,7 +227,8 @@ function createMessage(role) {
         thinkingBody,
         thinkingHeader,
         responseStatus,
-        responseActions
+        responseActions,
+        label
     };
 }
 
@@ -576,6 +577,13 @@ async function sendMessage() {
             throw new Error(error);
         }
 
+        const selectedAgent = response.headers.get("X-Kay-Agent");
+
+        if (selectedAgent) {
+            assistantUI.label.textContent =
+                `KAY · ${selectedAgent.toUpperCase()}`;
+        }
+
         if (!response.body) {
             throw new Error("Streaming is not supported.");
         }
@@ -716,7 +724,7 @@ async function sendMessage() {
     } finally {
         activeController = null;
         isGenerating = false;
-        
+
         if (assistantUI.responseStatus) {
             assistantUI.responseStatus.textContent =
                 answerText.trim() ? "Finished" : "Stopped";
