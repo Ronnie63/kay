@@ -10,8 +10,13 @@ __pycache__/
 .venv-1/
 venv/
 venv-1/
+.pytest_cache/
 
 # Local databases and runtime data
 *.db
 *.sqlite
 *.sqlite3
+
+# Logs and reports
+*.log
+docs/

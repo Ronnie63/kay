@@ -23,9 +23,9 @@ for each incoming request.
 
 ## Important rules
 
-- Routing must not require another LLM generation.
+- Rule-based routing runs first; clear matches need no model call. Uncertain matches may use an Ollama classification fallback.
 - Only one specialized agent is selected per request.
 - Chat is the default when no specialized category matches.
 - Instructions are cached in backend memory.
 - Modified instruction files are automatically reloaded.
-- Personality is maintained separately in the Ollama Modelfile.
+- Personality is loaded from `agents/core/PERSONALITY.md` by the instruction loader and included with the agent instructions.
