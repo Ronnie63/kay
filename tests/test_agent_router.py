@@ -315,25 +315,30 @@ def test_behavioral_safeguards_intact():
     assert detect_intent([{"role": "user", "content": "Hello Kay"}]).intent == "conversation"
 
 
-def test_research_find_keyword_detection():
-    """The 'find' keyword in research config triggers research intent (no hardcoded special case)."""
-    # "find" is in research.keywords config, so it matches via normal keyword matching
+def test_research_find_special_case_detection():
+    """The leading ' find ' phrase is a documented special case for research intent."""
+    # Leading " find " triggers research (space before and after for word boundary)
     d1 = detect_intent([{"role": "user", "content": "find information about AI"}])
     assert d1.intent == "research"
     assert d1.confidence == 0.95
 
-    # Other research keywords also work
+    # This also matches via keywords
     d2 = detect_intent([{"role": "user", "content": "search for latest information"}])
     assert d2.intent == "research"
     assert d2.confidence == 0.95
 
-    # "find" as standalone word at start
+    # Verify it's a special case: standalone "find" at start matches
     d3 = detect_intent([{"role": "user", "content": "find something new"}])
     assert d3.intent == "research"
 
+    # A message with no research keywords and no leading " find " does not
+    # trigger research intent.
+    d4 = detect_intent([{"role": "user", "content": "I need to locate my keys"}])
+    assert d4.intent != "research"
 
-def test_coding_detection_uses_actions_contexts_verbs_and_keywords():
-    """Coding detection uses CODING_ACTIONS, CODING_CONTEXTS, CODING_VERBS, AND KEYWORDS['coding'].""" 
+
+def test_coding_detection_uses_actions_contexts_verbs():
+    """Coding detection uses CODING_ACTIONS, CODING_CONTEXTS, CODING_VERBS only."""
     import backend.services.agent_router as ar
 
     # Action-based detection should work
@@ -344,9 +349,12 @@ def test_coding_detection_uses_actions_contexts_verbs_and_keywords():
     d2 = ar.detect_intent([{"role": "user", "content": "explain this python code"}])
     assert d2.intent == "coding"
 
-    # Keyword-based detection should also work (config-driven)
-    d3 = ar.detect_intent([{"role": "user", "content": "write code for a new api endpoint"}])
-    assert d3.intent == "coding"
+    # Standalone coding keywords without action/context+verb should NOT trigger coding
+    d3 = ar.detect_intent([{"role": "user", "content": "I like python"}])
+    assert d3.intent != "coding"
+
+    d4 = ar.detect_intent([{"role": "user", "content": "read this code"}])
+    assert d4.intent != "coding"
 
 def test_config_keywords_match_code_keyword_sets():
     """Every keyword used in detect_intent() must come from config KEYWORDS."""

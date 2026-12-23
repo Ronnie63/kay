@@ -9,7 +9,8 @@ from pydantic import BaseModel
 from backend.config import (
     APP_NAME,
     APP_VERSION,
-    ROOT_DIR
+    ROOT_DIR,
+    CONTEXT_WINDOW
 )
 
 from backend.services.ollama_service import (
@@ -32,6 +33,12 @@ from backend.services.agent_router import (
 from backend.services.instruction_loader import (
     load_agent_instructions,
     InstructionLoadError
+)
+
+from backend.services.context_service import (
+    build_context,
+    validate_message_size,
+    log_context_stats,
 )
 
 
@@ -141,18 +148,125 @@ async def chat(request: ChatRequest):
             detail=f"Agent instruction error: {error}"
         )
 
+    # Identify the latest user message for explicit oversized handling
+    latest_user_msg = None
+    for msg in reversed(request.messages):
+        if msg.get("role") == "user":
+            latest_user_msg = msg
+            break
+
+    # Validate message sizes: explicitly handle oversized messages.
+    # For the latest user message, reject if too large (no silent truncation).
+    # For other messages, truncate with ellipsis indicator.
+    validated_messages = []
+    for i, message in enumerate(request.messages):
+        is_latest_user = (message is latest_user_msg)
+        if is_latest_user:
+            # Latest user message: reject if exceeds character limit
+            content = message.get("content", "")
+            if len(content) > 8192:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Latest user message exceeds maximum size (8192 characters). Please shorten your message."
+                )
+            validated_messages.append(message)
+        else:
+            # Other messages: truncate with ellipsis if needed
+            validated_messages.append(validate_message_size(message))
+
+    # Enforce context window: trim older history only when necessary.
+    # Instructions and latest user message are preserved.
+    instructions_dict = {"content": instructions}
+    context_messages, context_instructions = build_context(
+        validated_messages,
+        instructions_dict,
+        context_window=CONTEXT_WINDOW,
+    )
+
+    # Log context stats for debugging / observability
+    stats = log_context_stats(context_messages, context_instructions)
+
     return StreamingResponse(
         chat_stream(
-            request.messages,
+            context_messages,
             request.model,
             request.think,
-            system_instruction=instructions,
+            system_instruction=instructions,  # Pass original string to chat_stream
             agent_name=decision.name
         ),
         media_type="application/x-ndjson",
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
-            "X-Kay-Agent": decision.name
+            "X-Kay-Agent": decision.name,
+            "X-Kay-Context-Tokens": str(stats["total_tokens"]),
+            "X-Kay-Context-Window": str(stats["context_window"]),
+            "X-Kay-Context-Remaining": str(stats["remaining_tokens"]),
+        }
+    )
+
+
+@app.post("/api/chat/validated")
+async def chat_validated(request: ChatRequest):
+    """
+    Chat endpoint with explicit context window enforcement.
+
+    - Validates message sizes (no silent truncation of latest user message).
+    - Enforces CONTEXT_WINDOW=8192 by trimming older history only.
+    - Preserves system/agent instructions and latest user message.
+    - Returns context stats in response headers for observability.
+    """
+    if not request.messages:
+        raise HTTPException(
+            status_code=400,
+            detail="Messages cannot be empty."
+        )
+
+    # Select an agent using rule-based detection with LLM fallback.
+    decision = await route_agent_with_fallback(request.messages, request.model)
+
+    # Load only the selected agent's instructions.
+    try:
+        instructions = load_agent_instructions(decision.name)
+    except InstructionLoadError as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Agent instruction error: {error}"
+        )
+
+    # Validate message sizes: explicitly handle oversized messages.
+    # Never silently truncate the latest user message — truncate only if
+    # beyond max_size and preserve as much as possible.
+    validated_messages = [
+        validate_message_size(message) for message in request.messages
+    ]
+
+    # Enforce context window: trim older history only when necessary.
+    # Instructions and latest user message are preserved.
+    context_messages, context_instructions = build_context(
+        validated_messages,
+        instructions,
+        context_window=CONTEXT_WINDOW,
+    )
+
+    # Log context stats for debugging / observability
+    stats = log_context_stats(context_messages, context_instructions)
+
+    return StreamingResponse(
+        chat_stream(
+            context_messages,
+            request.model,
+            request.think,
+            system_instruction=context_instructions,
+            agent_name=decision.name
+        ),
+        media_type="application/x-ndjson",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Kay-Agent": decision.name,
+            "X-Kay-Context-Tokens": str(stats["total_tokens"]),
+            "X-Kay-Context-Window": str(stats["context_window"]),
+            "X-Kay-Context-Remaining": str(stats["remaining_tokens"]),
         }
     )

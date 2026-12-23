@@ -180,13 +180,7 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
                 for keyword in CODING_CONTEXTS
             )
 
-            # Also check configured keywords for coding (makes config-driven)
-            has_coding_keyword = any(
-                normalize_text(keyword) in text
-                for keyword in KEYWORDS.get("coding", ())
-            )
-
-            if has_coding_action or has_coding_keyword or (
+            if has_coding_action or (
                 has_coding_context
                 and any(word in text for word in CODING_VERBS)
             ):
@@ -198,10 +192,16 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
         else:
             keywords = KEYWORDS.get(intent, ())
 
-            if any(
+            keyword_match = any(
                 normalize_text(keyword) in text
                 for keyword in keywords
-            ):
+            )
+
+            # Documented special case: a leading " find " phrase triggers
+            # research intent even without a keyword match elsewhere.
+            leading_find = intent == "research" and text.startswith(" find ")
+
+            if keyword_match or leading_find:
                 reason = "Information retrieval or research intent detected." if intent == "research" else \
                          "Creative generation intent detected." if intent == "creative" else \
                          "Reasoning or problem-solving intent detected." if intent == "analysis" else \

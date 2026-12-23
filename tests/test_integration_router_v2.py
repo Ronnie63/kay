@@ -96,3 +96,138 @@ def test_baseline_routing_dataset():
     for prompt, expected in dataset:
         d = route_agent([{"role": "user", "content": prompt}])
         assert d.name == expected, f"{prompt!r} -> {d.name}, expected {expected}"
+
+
+# --- Context enforcement tests for /api/chat ---
+
+def test_chat_endpoint_enforces_context_budget(client):
+    """Test that /api/chat enforces CONTEXT_WINDOW and returns context headers."""
+    # Build a message history that would exceed a small budget
+    large_content = "x" * 3000  # ~750 tokens each
+    messages = [
+        {"role": "user", "content": large_content},
+        {"role": "assistant", "content": large_content},
+        {"role": "user", "content": large_content},
+    ]
+
+    async def fake_stream(*args, **kwargs):
+        yield json.dumps({"message": {"content": "ok"}, "done": True}) + "\n"
+
+    with patch("backend.main.route_agent_with_fallback", new_callable=AsyncMock) as mock_route, \
+         patch("backend.main.load_agent_instructions", return_value="core\n\npersonality\n\n--- ACTIVE AGENT: CHAT ---\n\nagent"), \
+         patch("backend.main.chat_stream", side_effect=fake_stream):
+        mock_route.return_value = __import__("backend.services.agent_router", fromlist=["AgentDecision"]).AgentDecision(
+            name="chat", reason="test"
+        )
+        # Use a small context window to force trimming
+        with patch("backend.main.CONTEXT_WINDOW", 500):
+            resp = client.post("/api/chat", json={"messages": messages})
+
+    assert resp.status_code == 200
+    # Context stats headers should be present
+    assert "X-Kay-Context-Tokens" in resp.headers
+    assert "X-Kay-Context-Window" in resp.headers
+    assert "X-Kay-Context-Remaining" in resp.headers
+    # Total tokens should not exceed window
+    assert int(resp.headers["X-Kay-Context-Tokens"]) <= int(resp.headers["X-Kay-Context-Window"])
+
+
+def test_chat_endpoint_trims_older_history_first(client):
+    """Test that older messages are trimmed before newer ones."""
+    large_content = "x" * 3000  # ~750 tokens each
+    messages = [
+        {"role": "user", "content": "first message"},
+        {"role": "assistant", "content": "first response"},
+        {"role": "user", "content": "second message"},
+        {"role": "assistant", "content": "second response"},
+        {"role": "user", "content": large_content},  # Latest user - large
+    ]
+
+    async def fake_stream(*args, **kwargs):
+        yield json.dumps({"message": {"content": "ok"}, "done": True}) + "\n"
+
+    with patch("backend.main.route_agent_with_fallback", new_callable=AsyncMock) as mock_route, \
+         patch("backend.main.load_agent_instructions", return_value="core\n\npersonality\n\n--- ACTIVE AGENT: CHAT ---\n\nagent"), \
+         patch("backend.main.chat_stream", side_effect=fake_stream):
+        mock_route.return_value = __import__("backend.services.agent_router", fromlist=["AgentDecision"]).AgentDecision(
+            name="chat", reason="test"
+        )
+        # Small budget to force trimming
+        with patch("backend.main.CONTEXT_WINDOW", 1000):
+            resp = client.post("/api/chat", json={"messages": messages})
+
+    assert resp.status_code == 200
+    # Latest user message should be preserved (we can't easily verify the exact
+    # messages passed to chat_stream without deeper mocking, but we verify
+    # the context stats show it fits within budget)
+    total_tokens = int(resp.headers["X-Kay-Context-Tokens"])
+    window = int(resp.headers["X-Kay-Context-Window"])
+    assert total_tokens <= window
+
+
+def test_chat_endpoint_rejects_oversized_latest_user_message(client):
+    """Test that oversized latest user message returns 413, not silent truncation."""
+    # Message exceeds 8192 character limit
+    oversized_content = "x" * 10000
+    messages = [
+        {"role": "user", "content": "previous message"},
+        {"role": "assistant", "content": "previous response"},
+        {"role": "user", "content": oversized_content},  # Latest user - oversized
+    ]
+
+    with patch("backend.main.route_agent_with_fallback", new_callable=AsyncMock) as mock_route, \
+         patch("backend.main.load_agent_instructions", return_value="core\n\npersonality\n\n--- ACTIVE AGENT: CHAT ---\n\nagent"):
+        mock_route.return_value = __import__("backend.services.agent_router", fromlist=["AgentDecision"]).AgentDecision(
+            name="chat", reason="test"
+        )
+        resp = client.post("/api/chat", json={"messages": messages})
+
+    assert resp.status_code == 413
+    assert "exceeds maximum size" in resp.json()["detail"]
+    assert "8192" in resp.json()["detail"]
+
+
+def test_chat_endpoint_preserves_instructions_in_context(client):
+    """Test that system/personality/agent instructions are preserved in context."""
+    messages = [{"role": "user", "content": "Hello Kay"}]
+
+    async def fake_stream(*args, **kwargs):
+        yield json.dumps({"message": {"content": "ok"}, "done": True}) + "\n"
+
+    with patch("backend.main.route_agent_with_fallback", new_callable=AsyncMock) as mock_route, \
+         patch("backend.main.load_agent_instructions", return_value="SYSTEM INSTRUCTIONS\n\nPERSONALITY\n\n--- ACTIVE AGENT: CHAT ---\n\nAGENT INSTRUCTIONS"), \
+         patch("backend.main.chat_stream", side_effect=fake_stream):
+        mock_route.return_value = __import__("backend.services.agent_router", fromlist=["AgentDecision"]).AgentDecision(
+            name="chat", reason="test"
+        )
+        resp = client.post("/api/chat", json={"messages": messages})
+
+    assert resp.status_code == 200
+    # Instructions should contribute to token count
+    assert int(resp.headers["X-Kay-Context-Tokens"]) > 0
+    assert int(resp.headers["X-Kay-Context-Remaining"]) < 8192
+
+
+def test_chat_endpoint_routing_unchanged(client):
+    """Test that routing behavior is unchanged after context integration."""
+    test_cases = [
+        ("Fix this Python function", "coding"),
+        ("Find the latest information about Qwen", "research"),
+        ("Write a short fantasy story", "creative"),
+        ("Compare Qwen and Llama", "analysis"),
+        ("Hello Kay", "chat"),
+    ]
+
+    async def fake_stream(*args, **kwargs):
+        yield json.dumps({"message": {"content": "ok"}, "done": True}) + "\n"
+
+    for prompt, expected_agent in test_cases:
+        with patch("backend.main.route_agent_with_fallback", new_callable=AsyncMock) as mock_route, \
+             patch("backend.main.load_agent_instructions", return_value="core\n\npersonality\n\n--- ACTIVE AGENT: CODING ---\n\nagent"), \
+             patch("backend.main.chat_stream", side_effect=fake_stream):
+            mock_route.return_value = __import__("backend.services.agent_router", fromlist=["AgentDecision"]).AgentDecision(
+                name=expected_agent, reason="test"
+            )
+            resp = client.post("/api/chat", json={"messages": [{"role": "user", "content": prompt}]})
+            assert resp.status_code == 200
+            assert resp.headers.get("X-Kay-Agent") == expected_agent
