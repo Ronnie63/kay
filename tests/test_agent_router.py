@@ -314,6 +314,45 @@ def test_behavioral_safeguards_intact():
     # conversation bypass in router_with_fallback tested separately; here just detect
     assert detect_intent([{"role": "user", "content": "Hello Kay"}]).intent == "conversation"
 
+
+def test_research_find_special_case_detection():
+    """The 'find ' leading phrase is a documented special case for research intent."""
+    # Leading " find " triggers research (space before and after for word boundary)
+    d1 = detect_intent([{"role": "user", "content": "find information about AI"}])
+    assert d1.intent == "research"
+    assert d1.confidence == 0.95
+
+    # This should also match via keywords
+    d2 = detect_intent([{"role": "user", "content": "search for latest information"}])
+    assert d2.intent == "research"
+    assert d2.confidence == 0.95
+
+    # Verify it's a special case by checking it doesn't need a keyword
+    # (the "find" keyword is in research keywords anyway, but this tests the pattern)
+    d3 = detect_intent([{"role": "user", "content": "find something new"}])
+    assert d3.intent == "research"
+
+
+def test_coding_detection_uses_actions_contexts_verbs_not_keywords():
+    """Coding detection uses CODING_ACTIONS, CODING_CONTEXTS, CODING_VERBS, not KEYWORDS['coding']."""
+    import backend.services.agent_router as ar
+
+    # Even if KEYWORDS['coding'] is empty, coding should still be detected via actions/contexts/verbs
+    original_keywords = ar.KEYWORDS["coding"]
+    monkeypatch = __import__("_pytest.monkeypatch").monkeypatch.MonkeyPatch()
+    try:
+        monkeypatch.setattr(ar, "KEYWORDS", {**ar.KEYWORDS, "coding": ()})
+
+        # Action-based detection should still work
+        d1 = ar.detect_intent([{"role": "user", "content": "debug this function"}])
+        assert d1.intent == "coding", "Action-based coding detection should work without KEYWORDS['coding']"
+
+        # Context + verb should still work
+        d2 = ar.detect_intent([{"role": "user", "content": "explain this python code"}])
+        assert d2.intent == "coding", "Context+verb coding detection should work without KEYWORDS['coding']"
+    finally:
+        monkeypatch.undo()
+
 def test_config_keywords_match_code_keyword_sets():
     """Every keyword used in detect_intent() must come from config KEYWORDS."""
     from backend.services.agent_router import KEYWORDS, CONFIDENCE, PRIORITY
