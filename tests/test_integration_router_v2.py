@@ -484,6 +484,56 @@ def test_chat_validated_headers_match_actual_captured_input(client):
     assert captured_msgs[-1]["content"] == "How are you?"
 
 
+def test_chat_endpoint_no_user_message_returns_400(client):
+    """Assistant-only history must be rejected with 400."""
+    resp = client.post(
+        "/api/chat",
+        json={"messages": [{"role": "assistant", "content": "hi there"}]},
+    )
+    assert resp.status_code == 400
+
+
+def test_chat_validated_no_user_message_returns_400(client):
+    """Assistant-only history must be rejected with 400 on validated endpoint too."""
+    resp = client.post(
+        "/api/chat/validated",
+        json={"messages": [{"role": "assistant", "content": "hi there"}]},
+    )
+    assert resp.status_code == 400
+
+
+def test_chat_endpoint_no_user_message_over_budget_returns_400(client):
+    """No-user request with oversized history under small window returns 400, not 200."""
+    captured = []
+    instructions = "core\n\n--- ACTIVE AGENT: CHAT ---\n\nagent"
+    with patch("backend.main.route_agent_with_fallback", new_callable=AsyncMock) as mock_route, \
+         patch("backend.main.load_agent_instructions", return_value=instructions), \
+         patch("backend.main.chat_stream", side_effect=_capture_stream(captured)), \
+         patch("backend.main.CONTEXT_WINDOW", 100):
+        mock_route.return_value = AgentDecision(name="chat", reason="test")
+        resp = client.post(
+            "/api/chat",
+            json={"messages": [{"role": "assistant", "content": "A" * 4000}]},
+        )
+    assert resp.status_code == 400
+
+
+def test_chat_validated_no_user_message_over_budget_returns_400(client):
+    """No-user request with oversized history under small window returns 400 on validated endpoint."""
+    captured = []
+    instructions = "core\n\n--- ACTIVE AGENT: CHAT ---\n\nagent"
+    with patch("backend.main.route_agent_with_fallback", new_callable=AsyncMock) as mock_route, \
+         patch("backend.main.load_agent_instructions", return_value=instructions), \
+         patch("backend.main.chat_stream", side_effect=_capture_stream(captured)), \
+         patch("backend.main.CONTEXT_WINDOW", 100):
+        mock_route.return_value = AgentDecision(name="chat", reason="test")
+        resp = client.post(
+            "/api/chat/validated",
+            json={"messages": [{"role": "assistant", "content": "A" * 4000}]},
+        )
+    assert resp.status_code == 400
+
+
 def test_chat_endpoint_routing_unchanged(client):
     """Test that routing behavior is unchanged after context integration."""
     test_cases = [

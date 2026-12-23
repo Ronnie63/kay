@@ -148,12 +148,17 @@ async def chat(request: ChatRequest):
             detail=f"Agent instruction error: {error}"
         )
 
-    # Identify the latest user message for explicit oversized handling
+    # Require at least one user message: assistant-only history cannot call the model.
     latest_user_msg = None
     for msg in reversed(request.messages):
         if msg.get("role") == "user":
             latest_user_msg = msg
             break
+    if latest_user_msg is None:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one user message is required. Assistant-only history cannot call the model.",
+        )
 
     # Validate message sizes: explicitly handle oversized messages.
     # For the latest user message, reject if too large (no silent truncation).
@@ -242,12 +247,17 @@ async def chat_validated(request: ChatRequest):
             detail=f"Agent instruction error: {error}"
         )
 
-    # Identify the latest user message for explicit oversized handling
+    # Require at least one user message: assistant-only history cannot call the model.
     latest_user_msg = None
     for msg in reversed(request.messages):
         if msg.get("role") == "user":
             latest_user_msg = msg
             break
+    if latest_user_msg is None:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one user message is required. Assistant-only history cannot call the model.",
+        )
 
     # Validate message sizes: explicitly handle oversized messages.
     # Never silently truncate the latest user message — reject if it exceeds

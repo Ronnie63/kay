@@ -69,6 +69,36 @@ def test_count_instruction_tokens_with_instructions_list():
 
 # --- build_context ---
 
+def test_build_context_enforces_budget_with_assistant_only_history():
+    """Assistant-only history must be trimmed to fit within context_window."""
+    # Each ~1000 tokens (4000/4).
+    messages = [{"role": "assistant", "content": "A" * 4000}]
+    instructions = {"content": "S"}
+    # Budget=100.
+    filtered, _ = build_context(messages, instructions, context_window=100)
+
+    # Should be trimmed completely as it doesn't fit
+    assert len(filtered) == 0
+
+def test_build_context_enforces_budget_with_multiple_assistant_messages():
+    """Assistant-only history must be trimmed to fit within context_window."""
+    # 20 messages, each 10 tokens (40/4). Total = 200 tokens.
+    messages = [{"role": "assistant", "content": "A" * 40} for _ in range(20)]
+    instructions = {"content": "S"}
+    # Budget=100.
+    filtered, _ = build_context(messages, instructions, context_window=100)
+
+    # Should fit ~10 messages
+    assert len(filtered) < 20
+    
+    total_tokens = count_instruction_tokens(instructions) + sum(
+        count_message_tokens(m) for m in filtered
+    )
+    assert total_tokens <= 100
+    # Should contain a contiguous suffix ending at the last message
+    assert filtered[-1] == messages[-1]
+
+
 def test_build_context_empty_messages():
     instructions = {"role": "system", "content": "You are Kay."}
     messages, instr = build_context([], instructions)

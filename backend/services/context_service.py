@@ -102,29 +102,28 @@ def build_context(
             latest_user_idx = i
             break
 
-    # The latest user message must never be dropped.
-    # Check if it can fit with instructions; if not, caller should return an error.
-    latest_user_tokens = (
-        count_message_tokens(messages[latest_user_idx])
-        if latest_user_idx is not None
-        else 0
-    )
-    base_tokens = instruction_tokens + latest_user_tokens
-    if base_tokens > context_window:
-        # Latest user message cannot fit even with empty history.
-        return [], instructions
-
-    # Start with the latest user message, then walk backwards through
-    # immediately preceding messages. Keep each message only if it fits;
-    # stop at the first message that does not fit. This yields a contiguous
-    # suffix ending at the latest user message.
-    selected_indices: List[int] = []
-    total_tokens = base_tokens
-
+    # If there is a user message, we start from it as the "anchor" (must be preserved).
+    # If not, we start from the very last message to enforce the budget sequentially.
     if latest_user_idx is not None:
-        selected_indices.append(latest_user_idx)
+        latest_user_tokens = count_message_tokens(messages[latest_user_idx])
+        base_tokens = instruction_tokens + latest_user_tokens
+        if base_tokens > context_window:
+            # Latest user message cannot fit even with empty history.
+            return [], instructions
 
-    for i in range(latest_user_idx - 1, -1, -1):
+        selected_indices: List[int] = [latest_user_idx]
+        total_tokens = base_tokens
+        start_idx = latest_user_idx - 1
+    else:
+        # No user message: everything is potentially trimmable.
+        # Enforce budget by taking a contiguous suffix from the end.
+        selected_indices: List[int] = []
+        total_tokens = instruction_tokens
+        start_idx = len(messages) - 1
+
+    # Walk backwards from start_idx. Keep each message only if it fits;
+    # stop at the first message that does not fit.
+    for i in range(start_idx, -1, -1):
         msg_tokens = count_message_tokens(messages[i])
         if total_tokens + msg_tokens <= context_window:
             selected_indices.append(i)

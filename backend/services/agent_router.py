@@ -389,11 +389,15 @@ async def route_agent_with_fallback(
         )
 
     except Exception as error:
-        # Preserve the rule-based decision if Ollama fails.
+        # Fail closed to chat when LLM is unavailable and the rule decision
+        # was uncertain (non-conversation intent with confidence < 0.80).
+        # This prevents preserving a potentially incorrect specialized agent
+        # decision when the LLM cannot verify it.
         return AgentDecision(
-            name=INTENT_TO_AGENT.get(rule_decision.intent, "chat"),
+            name="chat",
             reason=(
-                f"{rule_decision.reason} "
-                f"LLM fallback unavailable: {error}"
+                f"LLM fallback unavailable: {error}. "
+                f"Rule decision was {rule_decision.intent} (confidence {rule_decision.confidence:.2f}); "
+                f"defaulting to chat for safety."
             )
         )
