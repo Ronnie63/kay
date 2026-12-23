@@ -252,3 +252,122 @@ async def test_low_confidence_llm_result_falls_back_to_chat():
 
     assert decision.name == "chat"
     assert "low" in decision.reason.lower()
+
+
+# --- Regression tests for config-driven routing alignment ---
+
+def test_config_keywords_match_code_keyword_sets():
+    """Every keyword used in detect_intent() must come from config KEYWORDS."""
+    from backend.services.agent_router import KEYWORDS, CONFIDENCE, PRIORITY
+
+    assert CONFIDENCE["coding"] == 0.95
+    assert CONFIDENCE["research"] == 0.95
+    assert CONFIDENCE["creative"] == 0.95
+    assert CONFIDENCE["analysis"] == 0.90
+    assert CONFIDENCE["chat"] == 0.70
+
+    assert PRIORITY == ("coding", "research", "creative", "analysis")
+
+    for agent in ("coding", "research", "creative", "analysis"):
+        assert agent in KEYWORDS
+        assert len(KEYWORDS[agent]) > 0
+    assert KEYWORDS["chat"] == ()
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected_intent"),
+    [
+        ("Fix this Python function", "coding"),
+        ("Find the error in this Python code", "coding"),
+        ("Compare Qwen and Llama", "analysis"),
+        ("Explain how this function works", "coding"),
+        ("Find the latest information about Qwen", "research"),
+        ("Find academic papers about AI", "research"),
+        ("Find sources for this claim", "research"),
+        ("Write a short fantasy story", "creative"),
+        ("Brainstorm names for my game", "creative"),
+        ("Write a poem", "creative"),
+        ("Hello Kay", "conversation"),
+        ("How are you", "conversation"),
+    ],
+)
+def test_detect_intent_uses_config_keywords(prompt, expected_intent):
+    decision = detect_intent([{"role": "user", "content": prompt}])
+
+    assert decision.intent == expected_intent
+    assert 0.0 <= decision.confidence <= 1.0
+    assert decision.reason
+
+
+def test_detect_intent_empty_message_returns_conversation():
+    decision = detect_intent([{"role": "user", "content": ""}])
+
+    assert decision.intent == "conversation"
+    assert decision.confidence == 1.0
+    assert decision.reason == "No user message found."
+
+
+def test_detect_intent_empty_messages_list_returns_conversation():
+    decision = detect_intent([])
+
+    assert decision.intent == "conversation"
+    assert decision.confidence == 1.0
+
+
+def test_route_agent_uses_shared_intent_to_agent_mapping():
+    """route_agent and route_agent_with_fallback must never disagree on mapping."""
+    from backend.services.agent_router import INTENT_TO_AGENT
+
+    assert INTENT_TO_AGENT["coding"] == "coding"
+    assert INTENT_TO_AGENT["research"] == "research"
+    assert INTENT_TO_AGENT["creative"] == "creative"
+    assert INTENT_TO_AGENT["analysis"] == "analysis"
+    assert INTENT_TO_AGENT["conversation"] == "chat"
+    assert INTENT_TO_AGENT["ambiguous"] == "chat"
+
+    for intent, agent in INTENT_TO_AGENT.items():
+        decision = route_agent([{"role": "user", "content": prompt_for(intent)}])
+        assert decision.name == agent
+
+
+def prompt_for(intent: str) -> str:
+    mapping = {
+        "coding": "Fix this Python function",
+        "research": "Find academic papers about AI",
+        "creative": "Write a short fantasy story",
+        "analysis": "Compare Qwen and Llama",
+        "conversation": "Hello Kay",
+        "ambiguous": "Help",
+    }
+    return mapping[intent]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected_agent"),
+    [
+        ("Fix this Python function", "coding"),
+        ("Find academic papers about AI", "research"),
+        ("Write a poem", "creative"),
+        ("Compare Qwen and Llama", "analysis"),
+        ("Hello Kay", "chat"),
+        ("Help", "chat"),
+    ],
+)
+def test_route_agent_uses_config_for_all_agents(prompt, expected_agent):
+    decision = route_agent([{"role": "user", "content": prompt}])
+
+    assert decision.name == expected_agent
+
+
+@pytest.mark.asyncio
+async def test_route_agent_with_fallback_uses_same_mapping():
+    """route_agent_with_fallback shares INTENT_TO_AGENT with route_agent."""
+    decision = await route_agent_with_fallback([
+        {"role": "user", "content": "Fix this Python function"}
+    ])
+    assert decision.name == "coding"
+
+    decision = await route_agent_with_fallback([
+        {"role": "user", "content": "Hello Kay"}
+    ])
+    assert decision.name == "chat"

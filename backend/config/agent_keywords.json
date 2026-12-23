@@ -1,15 +1,15 @@
-
 {
   "priority": [
     "coding",
+    "research",
     "creative",
-    "analysis",
-    "research"
+    "analysis"
   ],
   "agents": {
     "chat": {
       "description": "Casual conversations and general questions.",
-      "keywords": []
+      "keywords": [],
+      "confidence": 0.70
     },
     "coding": {
       "description": "Programming, debugging, and technical implementation.",
@@ -18,37 +18,83 @@
         "debugging",
         "traceback",
         "exception",
+        "fix",
+        "refactor",
+        "implement",
+        "write code",
+        "find the error",
+        "find the bug",
         "python",
         "javascript",
         "typescript",
-        "html",
-        "css",
         "flutter",
         "dart",
+        "html",
+        "css",
         "fastapi",
-        "sql",
-        "database",
         "function",
         "class",
         "code",
-        "coding",
         "programming",
-        "implement",
-        "refactor",
-        "fix this",
-        "error",
-        "bug",
-        "terminal",
-        "command line",
-        "git",
-        "github",
-        "ollama",
+        "database",
         "endpoint",
+        "api",
         "backend",
         "frontend",
         "script",
-        "api"
-      ]
+        "terminal",
+        "git",
+        "github",
+        "ollama"
+      ],
+      "actions": [
+        "debug",
+        "debugging",
+        "fix",
+        "refactor",
+        "implement",
+        "write code",
+        "find the error",
+        "find the bug",
+        "traceback",
+        "exception"
+      ],
+      "contexts": [
+        "python",
+        "javascript",
+        "typescript",
+        "flutter",
+        "dart",
+        "html",
+        "css",
+        "fastapi",
+        "function",
+        "class",
+        "code",
+        "programming",
+        "database",
+        "endpoint",
+        "api",
+        "backend",
+        "frontend",
+        "script",
+        "terminal",
+        "git",
+        "github",
+        "ollama"
+      ],
+      "verbs": [
+        "explain",
+        "how",
+        "what",
+        "why",
+        "fix",
+        "find",
+        "create",
+        "build",
+        "write"
+      ],
+      "confidence": 0.95
     },
     "research": {
       "description": "Research and fact-checking using available information. External retrieval is not currently available.",
@@ -72,8 +118,11 @@
         "literature review",
         "news",
         "look up",
-        "compare sources"
-      ]
+        "compare sources",
+        "find information",
+        "find the latest"
+      ],
+      "confidence": 0.95
     },
     "creative": {
       "description": "Creative writing, brainstorming, and conceptual design.",
@@ -85,7 +134,6 @@
         "character",
         "worldbuilding",
         "creative writing",
-        "creative",
         "concept design",
         "slogan",
         "name ideas",
@@ -94,7 +142,8 @@
         "plot",
         "art direction",
         "design ideas"
-      ]
+      ],
+      "confidence": 0.95
     },
     "analysis": {
       "description": "Reasoning, explanations, comparisons, evaluation, and problem-solving.",
@@ -110,33 +159,19 @@
         "calculate",
         "solve",
         "interpret",
-        "decision",
-        "step by step",
         "compare",
         "comparison",
-        "compare options",
-        "compare the advantages",
         "advantages",
         "disadvantages",
-        "advantages and disadvantages",
         "pros and cons",
-        "pros",
-        "cons",
         "versus",
-        "vs",
-        "trade off",
-        "trade offs",
-        "tradeoff",
-        "tradeoffs",
         "difference between",
         "differences between",
         "assessment",
-        "weigh the options",
-        "practical conclusion",
-        "conclusion",
         "why does",
         "how does"
-      ]
+      ],
+      "confidence": 0.90
     }
   }
 }

@@ -72,6 +72,23 @@ for agent in PRIORITY:
             f"Agent '{agent}' is listed in priority but missing from agents."
         )
 
+# Per-agent confidence taken from configuration (default 0.70 for chat).
+CONFIDENCE = {
+    agent: float(details.get("confidence", 0.70))
+    for agent, details in AGENTS.items()
+}
+
+# Shared mapping from detected intent to agent name. Used by both route_agent
+# and route_agent_with_fallback so they can never disagree.
+INTENT_TO_AGENT = {
+    "coding": "coding",
+    "research": "research",
+    "creative": "creative",
+    "analysis": "analysis",
+    "conversation": "chat",
+    "ambiguous": "chat",
+}
+
 
 def normalize_text(text: str) -> str:
     """Normalize text for consistent keyword matching."""
@@ -108,7 +125,8 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
     """
     Detect what the user wants to accomplish.
 
-    This is intent detection only. It does not call an AI model.
+    Intent detection is data-driven: agents are checked using their configured
+    keywords. This does not call an AI model.
     """
 
     raw_text = get_latest_user_message(messages)
@@ -142,44 +160,10 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
             reason="The request is too vague to determine a specific task."
         )
 
-    # 1. Coding intent
-    coding_actions = (
-        "debug",
-        "debugging",
-        "fix",
-        "refactor",
-        "implement",
-        "write code",
-        "find the error",
-        "find the bug",
-        "traceback",
-        "exception",
-    )
-
-    coding_context = (
-        "python",
-        "javascript",
-        "typescript",
-        "flutter",
-        "dart",
-        "html",
-        "css",
-        "fastapi",
-        "function",
-        "class",
-        "code",
-        "programming",
-        "database",
-        "endpoint",
-        "api",
-        "backend",
-        "frontend",
-        "script",
-        "terminal",
-        "git",
-        "github",
-        "ollama",
-    )
+    # 1. Coding intent (actions OR context + verb, from configuration).
+    coding_actions = tuple(AGENTS.get("coding", {}).get("actions", []))
+    coding_context = tuple(AGENTS.get("coding", {}).get("contexts", []))
+    coding_verbs = tuple(AGENTS.get("coding", {}).get("verbs", []))
 
     has_coding_action = any(
         normalize_text(keyword) in text
@@ -193,46 +177,16 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
 
     if has_coding_action or (
         has_coding_context
-        and any(word in text for word in (
-            " explain ",
-            " how ",
-            " what ",
-            " why ",
-            " fix ",
-            " find ",
-            " create ",
-            " build ",
-            " write ",
-        ))
+        and any(word in text for word in coding_verbs)
     ):
         return IntentDecision(
             intent="coding",
-            confidence=0.95,
+            confidence=CONFIDENCE.get("coding", 0.95),
             reason="Programming or technical task detected."
         )
 
-    # 2. Research intent
-    research_keywords = (
-        "research",
-        "find sources",
-        "latest information",
-        "current information",
-        "academic paper",
-        "research paper",
-        "citation",
-        "cite sources",
-        "fact check",
-        "investigate",
-        "literature review",
-        "statistics",
-        "survey",
-        "news",
-        "look up",
-        "search for",
-        "find information",
-        "find the latest",
-        "sources",
-    )
+    # 2. Research intent (keywords OR leading " find ", from configuration).
+    research_keywords = tuple(AGENTS.get("research", {}).get("keywords", []))
 
     if any(
         normalize_text(keyword) in text
@@ -240,28 +194,12 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
     ) or text.startswith(" find "):
         return IntentDecision(
             intent="research",
-            confidence=0.95,
+            confidence=CONFIDENCE.get("research", 0.95),
             reason="Information retrieval or research intent detected."
         )
 
-    # 3. Creative intent
-    creative_keywords = (
-        "write a story",
-        "story",
-        "poem",
-        "brainstorm",
-        "character",
-        "worldbuilding",
-        "creative writing",
-        "concept design",
-        "slogan",
-        "name ideas",
-        "dialogue",
-        "fiction",
-        "plot",
-        "art direction",
-        "design ideas",
-    )
+    # 3. Creative intent (keywords from configuration).
+    creative_keywords = tuple(AGENTS.get("creative", {}).get("keywords", []))
 
     if any(
         normalize_text(keyword) in text
@@ -269,34 +207,12 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
     ):
         return IntentDecision(
             intent="creative",
-            confidence=0.95,
+            confidence=CONFIDENCE.get("creative", 0.95),
             reason="Creative generation intent detected."
         )
 
-    # 4. Analysis intent
-    analysis_keywords = (
-        "analyze",
-        "analyse",
-        "explain",
-        "break down",
-        "evaluate",
-        "reason",
-        "reasoning",
-        "calculate",
-        "solve",
-        "interpret",
-        "compare",
-        "comparison",
-        "advantages",
-        "disadvantages",
-        "pros and cons",
-        "versus",
-        "difference between",
-        "differences between",
-        "assessment",
-        "why does",
-        "how does",
-    )
+    # 4. Analysis intent (keywords from configuration).
+    analysis_keywords = tuple(AGENTS.get("analysis", {}).get("keywords", []))
 
     if any(
         normalize_text(keyword) in text
@@ -304,7 +220,7 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
     ):
         return IntentDecision(
             intent="analysis",
-            confidence=0.90,
+            confidence=CONFIDENCE.get("analysis", 0.90),
             reason="Reasoning or problem-solving intent detected."
         )
 
@@ -426,16 +342,7 @@ def route_agent(messages: list[dict]) -> AgentDecision:
 
     intent = detect_intent(messages)
 
-    intent_to_agent = {
-        "coding": "coding",
-        "research": "research",
-        "creative": "creative",
-        "analysis": "analysis",
-        "conversation": "chat",
-        "ambiguous": "chat",
-    }
-
-    agent_name = intent_to_agent.get(
+    agent_name = INTENT_TO_AGENT.get(
         intent.intent,
         "chat"
     )
@@ -457,15 +364,6 @@ async def route_agent_with_fallback(
 
     rule_decision = detect_intent(messages)
 
-    intent_to_agent = {
-        "coding": "coding",
-        "research": "research",
-        "creative": "creative",
-        "analysis": "analysis",
-        "conversation": "chat",
-        "ambiguous": "chat",
-    }
-    
     # Ordinary conversations do not need LLM classification.
     if rule_decision.intent == "conversation":
         return AgentDecision(
@@ -476,7 +374,7 @@ async def route_agent_with_fallback(
     # Clear rule-based decisions do not need another model call.
     if rule_decision.confidence >= 0.80:
         return AgentDecision(
-            name=intent_to_agent.get(rule_decision.intent, "chat"),
+            name=INTENT_TO_AGENT.get(rule_decision.intent, "chat"),
             reason=rule_decision.reason
         )
 
@@ -498,14 +396,14 @@ async def route_agent_with_fallback(
             )
 
         return AgentDecision(
-            name=intent_to_agent.get(llm_decision.intent, "chat"),
+            name=INTENT_TO_AGENT.get(llm_decision.intent, "chat"),
             reason=f"LLM fallback: {llm_decision.reason}"
         )
 
     except Exception as error:
         # Preserve the rule-based decision if Ollama fails.
         return AgentDecision(
-            name=intent_to_agent.get(rule_decision.intent, "chat"),
+            name=INTENT_TO_AGENT.get(rule_decision.intent, "chat"),
             reason=(
                 f"{rule_decision.reason} "
                 f"LLM fallback unavailable: {error}"
