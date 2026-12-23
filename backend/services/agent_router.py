@@ -180,7 +180,13 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
                 for keyword in CODING_CONTEXTS
             )
 
-            if has_coding_action or (
+            # Also check configured keywords for coding (makes config-driven)
+            has_coding_keyword = any(
+                normalize_text(keyword) in text
+                for keyword in KEYWORDS.get("coding", ())
+            )
+
+            if has_coding_action or has_coding_keyword or (
                 has_coding_context
                 and any(word in text for word in CODING_VERBS)
             ):
@@ -195,7 +201,7 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
             if any(
                 normalize_text(keyword) in text
                 for keyword in keywords
-            ) or (intent == "research" and text.startswith(" find ")):
+            ):
                 reason = "Information retrieval or research intent detected." if intent == "research" else \
                          "Creative generation intent detected." if intent == "creative" else \
                          "Reasoning or problem-solving intent detected." if intent == "analysis" else \

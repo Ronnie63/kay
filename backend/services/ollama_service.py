@@ -4,7 +4,8 @@ import httpx
 
 from backend.config import (
     OLLAMA_URL,
-    DEFAULT_MODEL
+    DEFAULT_MODEL,
+    CONTEXT_WINDOW
 )
 
 from backend.services.monitor_service import (
@@ -77,8 +78,13 @@ async def chat_stream(
 
     completed = False
 
-    async with httpx.AsyncClient(timeout=None) as client:
+    streaming_timeout = 120.0  # seconds
+    total_stream_time = 0.0
+    last_activity_time = None
+
+    async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
         try:
+            start_time = asyncio.get_event_loop().time()
             async with client.stream(
                 "POST",
                 f"{OLLAMA_URL}/api/chat",
@@ -93,7 +99,6 @@ async def chat_stream(
 
                     try:
                         chunk = json.loads(line)
-
                     except json.JSONDecodeError:
                         yield line + "\n"
                         continue
@@ -112,9 +117,19 @@ async def chat_stream(
                     calls = message.get("tool_calls") or []
                     tool_calls += len(calls)
 
+                    # Track streaming timeout
+                    current_time = asyncio.get_event_loop().time()
+                    total_stream_time = current_time - start_time
+                    if total_stream_time > streaming_timeout:
+                        yield json.dumps({
+                            "done": True,
+                            "canceled": True,
+                            "reason": "streaming timeout"
+                        }) + "\n"
+                        return
+
                     if chunk.get("done"):
                         completed = True
-
                         final_stats = {
                             "model": selected_model,
                             "agent": agent_name,
@@ -161,11 +176,9 @@ async def chat_stream(
                                     final_stats
                                 )
                             )
-
                         except Exception as error:
                             print(
-                                "Monitor storage error:",
-                                error
+                                "Monitor storage error:", error
                             )
 
                         chunk["_kay_monitor"] = final_stats
@@ -175,6 +188,27 @@ async def chat_stream(
                         ensure_ascii=False
                     ) + "\n"
 
+        except httpx.TimeoutException:
+            # Graceful timeout handling
+            yield json.dumps({
+                "done": True,
+                "canceled": True,
+                "reason": "generation timeout"
+            }) + "\n"
+        except httpx.ConnectError as error:
+            # Graceful connection error
+            yield json.dumps({
+                "done": True,
+                "canceled": True,
+                "reason": f"connection error: {error}"
+            }) + "\n"
+        except Exception as error:
+            # Graceful handling of any other streaming error
+            yield json.dumps({
+                "done": True,
+                "canceled": True,
+                "reason": f"streaming error: {error}"
+            }) + "\n"
         finally:
             # Preserve partial measurements if generation stops.
             if not completed:
@@ -208,9 +242,7 @@ async def chat_stream(
                             partial_stats
                         )
                     )
-
                 except Exception as error:
                     print(
-                        "Partial monitor storage error:",
-                        error
+                        "Partial monitor storage error:", error
                     )

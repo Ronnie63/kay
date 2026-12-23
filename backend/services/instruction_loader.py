@@ -15,6 +15,7 @@ AGENT_FILES = {
 }
 
 CORE_FILE = "core/SYSTEM.md"
+PERSONALITY_FILE = "core/PERSONALITY.md"
 
 _cache = {}
 _cache_lock = RLock()
@@ -65,7 +66,7 @@ def _read_cached(relative_path: str) -> str:
 
 def load_agent_instructions(agent_name: str) -> str:
     """
-    Loads shared core instructions and only the selected
+    Loads shared core instructions, personality, and only the selected
     agent's instructions.
     """
 
@@ -73,10 +74,12 @@ def load_agent_instructions(agent_name: str) -> str:
         agent_name = "chat"
 
     core = _read_cached(CORE_FILE)
+    personality = _read_cached(PERSONALITY_FILE)
     agent = _read_cached(AGENT_FILES[agent_name])
 
     return (
         f"{core}\n\n"
+        f"{personality}\n\n"
         f"--- ACTIVE AGENT: {agent_name.upper()} ---\n\n"
         f"{agent}"
     )
