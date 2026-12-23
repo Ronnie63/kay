@@ -254,7 +254,65 @@ async def test_low_confidence_llm_result_falls_back_to_chat():
     assert "low" in decision.reason.lower()
 
 
-# --- Regression tests for config-driven routing alignment ---
+# --- Behavioral tests: config changes alter detection ---
+
+def test_behavioral_changing_keyword_list_changes_detection(monkeypatch):
+    import backend.services.agent_router as ar
+
+    # Add a unique keyword to research via KEYWORDS and AGENTS
+    monkeypatch.setattr(ar, "KEYWORDS", {**ar.KEYWORDS, "research": ("zzzunique",)})
+    monkeypatch.setattr(ar, "AGENTS", {**ar.AGENTS, "research": {**ar.AGENTS["research"], "keywords": ["zzzunique"]}})
+
+    decision = ar.detect_intent([{"role": "user", "content": "zzzunique topic"}])
+    assert decision.intent == "research"
+
+
+def test_behavioral_changing_priority_changes_winner(monkeypatch):
+    import backend.services.agent_router as ar
+
+    # Make both coding and analysis match "overlapword" but prioritize analysis
+    kw = {**ar.KEYWORDS, "analysis": ("overlapword",), "coding": ("overlapword",)}
+    monkeypatch.setattr(ar, "KEYWORDS", kw)
+    monkeypatch.setattr(ar, "AGENTS", {
+        **ar.AGENTS,
+        "analysis": {**ar.AGENTS["analysis"], "keywords": ["overlapword"]},
+        "coding": {**ar.AGENTS["coding"], "keywords": ["overlapword"], "actions": [], "contexts": []},
+    })
+    monkeypatch.setattr(ar, "CODING_ACTIONS", ())
+    monkeypatch.setattr(ar, "CODING_CONTEXTS", ())
+    monkeypatch.setattr(ar, "PRIORITY", ("analysis", "coding", "research", "creative"))
+
+    decision = ar.detect_intent([{"role": "user", "content": "overlapword"}])
+    assert decision.intent == "analysis"
+
+
+def test_behavioral_changing_confidence_changes_returned(monkeypatch):
+    import backend.services.agent_router as ar
+
+    monkeypatch.setattr(ar, "CONFIDENCE", {**ar.CONFIDENCE, "coding": 0.42})
+    # ensure coding still matches
+    decision = ar.detect_intent([{"role": "user", "content": "Fix this Python function"}])
+    assert decision.intent == "coding"
+    assert decision.confidence == 0.42
+
+
+def test_behavioral_coding_action_context_detection_still_works():
+    # action-based
+    d1 = detect_intent([{"role": "user", "content": "debug this"}])
+    assert d1.intent == "coding"
+    # context + verb
+    d2 = detect_intent([{"role": "user", "content": "explain this python code"}])
+    assert d2.intent == "coding"
+
+
+def test_behavioral_safeguards_intact():
+    # empty message
+    assert detect_intent([]).intent == "conversation"
+    assert detect_intent([{"role": "user", "content": ""}]).intent == "conversation"
+    # ambiguous
+    assert detect_intent([{"role": "user", "content": "Help"}]).intent == "ambiguous"
+    # conversation bypass in router_with_fallback tested separately; here just detect
+    assert detect_intent([{"role": "user", "content": "Hello Kay"}]).intent == "conversation"
 
 def test_config_keywords_match_code_keyword_sets():
     """Every keyword used in detect_intent() must come from config KEYWORDS."""

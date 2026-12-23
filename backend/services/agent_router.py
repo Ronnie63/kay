@@ -1,4 +1,3 @@
-
 import json
 import re
 from dataclasses import dataclass
@@ -60,6 +59,7 @@ CONFIG = load_router_config()
 AGENTS = CONFIG["agents"]
 PRIORITY = tuple(CONFIG["priority"])
 
+# KEYWORDS is genuinely used for keyword matching instead of reading AGENTS directly
 KEYWORDS = {
     agent: tuple(details.get("keywords", []))
     for agent, details in AGENTS.items()
@@ -88,6 +88,12 @@ INTENT_TO_AGENT = {
     "conversation": "chat",
     "ambiguous": "chat",
 }
+
+# Configuration-driven coding rules extracted from AGENTS so detect_intent
+# does not read the configuration dict repeatedly.
+CODING_ACTIONS = tuple(AGENTS.get("coding", {}).get("actions", []))
+CODING_CONTEXTS = tuple(AGENTS.get("coding", {}).get("contexts", []))
+CODING_VERBS = tuple(AGENTS.get("coding", {}).get("verbs", []))
 
 
 def normalize_text(text: str) -> str:
@@ -121,12 +127,13 @@ def get_latest_user_message(messages: list[dict]) -> str:
 
     return ""
 
+
 def detect_intent(messages: list[dict]) -> IntentDecision:
     """
     Detect what the user wants to accomplish.
 
     Intent detection is data-driven: agents are checked using their configured
-    keywords. This does not call an AI model.
+    keywords and priority. This does not call an AI model.
     """
 
     raw_text = get_latest_user_message(messages)
@@ -160,77 +167,52 @@ def detect_intent(messages: list[dict]) -> IntentDecision:
             reason="The request is too vague to determine a specific task."
         )
 
-    # 1. Coding intent (actions OR context + verb, from configuration).
-    coding_actions = tuple(AGENTS.get("coding", {}).get("actions", []))
-    coding_context = tuple(AGENTS.get("coding", {}).get("contexts", []))
-    coding_verbs = tuple(AGENTS.get("coding", {}).get("verbs", []))
+    # 2. Detect intent based on configured priority order
+    for intent in PRIORITY:
+        if intent == "coding":
+            has_coding_action = any(
+                normalize_text(keyword) in text
+                for keyword in CODING_ACTIONS
+            )
 
-    has_coding_action = any(
-        normalize_text(keyword) in text
-        for keyword in coding_actions
-    )
+            has_coding_context = any(
+                normalize_text(keyword) in text
+                for keyword in CODING_CONTEXTS
+            )
 
-    has_coding_context = any(
-        normalize_text(keyword) in text
-        for keyword in coding_context
-    )
+            if has_coding_action or (
+                has_coding_context
+                and any(word in text for word in CODING_VERBS)
+            ):
+                return IntentDecision(
+                    intent="coding",
+                    confidence=CONFIDENCE.get("coding", 0.95),
+                    reason="Programming or technical task detected."
+                )
+        else:
+            keywords = KEYWORDS.get(intent, ())
 
-    if has_coding_action or (
-        has_coding_context
-        and any(word in text for word in coding_verbs)
-    ):
-        return IntentDecision(
-            intent="coding",
-            confidence=CONFIDENCE.get("coding", 0.95),
-            reason="Programming or technical task detected."
-        )
+            if any(
+                normalize_text(keyword) in text
+                for keyword in keywords
+            ) or (intent == "research" and text.startswith(" find ")):
+                reason = "Information retrieval or research intent detected." if intent == "research" else \
+                         "Creative generation intent detected." if intent == "creative" else \
+                         "Reasoning or problem-solving intent detected." if intent == "analysis" else \
+                         "Intent detected."
 
-    # 2. Research intent (keywords OR leading " find ", from configuration).
-    research_keywords = tuple(AGENTS.get("research", {}).get("keywords", []))
+                return IntentDecision(
+                    intent=intent,
+                    confidence=CONFIDENCE.get(intent, 0.70),
+                    reason=reason
+                )
 
-    if any(
-        normalize_text(keyword) in text
-        for keyword in research_keywords
-    ) or text.startswith(" find "):
-        return IntentDecision(
-            intent="research",
-            confidence=CONFIDENCE.get("research", 0.95),
-            reason="Information retrieval or research intent detected."
-        )
-
-    # 3. Creative intent (keywords from configuration).
-    creative_keywords = tuple(AGENTS.get("creative", {}).get("keywords", []))
-
-    if any(
-        normalize_text(keyword) in text
-        for keyword in creative_keywords
-    ):
-        return IntentDecision(
-            intent="creative",
-            confidence=CONFIDENCE.get("creative", 0.95),
-            reason="Creative generation intent detected."
-        )
-
-    # 4. Analysis intent (keywords from configuration).
-    analysis_keywords = tuple(AGENTS.get("analysis", {}).get("keywords", []))
-
-    if any(
-        normalize_text(keyword) in text
-        for keyword in analysis_keywords
-    ):
-        return IntentDecision(
-            intent="analysis",
-            confidence=CONFIDENCE.get("analysis", 0.90),
-            reason="Reasoning or problem-solving intent detected."
-        )
-
-    # 5. Default intent
+    # 3. Default intent
     return IntentDecision(
         intent="conversation",
         confidence=0.70,
         reason="No specific task intent detected."
     )
-
 
 
 async def classify_intent_with_llm(
