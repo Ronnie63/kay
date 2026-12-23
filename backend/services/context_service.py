@@ -3,7 +3,7 @@ Context management service for Router V2.
 
 Enforces CONTEXT_WINDOW=8192 by:
 - Estimating token count of messages + instructions
-- Truncating older history when budget exceeded
+- Trimming older history when budget exceeded
 - Never silently truncating the latest user message
 - Explicitly handling oversized individual messages
 """
@@ -73,13 +73,17 @@ def build_context(
     Build a context window within the budget.
 
     Preserves the latest user message and system/agent instructions,
-    truncating older history only when necessary.
+    trimming older history only when necessary.
 
-    Args:
-        messages: List of message dicts (user/assistant/assistant).
-        instructions: System or agent instructions dict.
-        context_window: Maximum token budget (default: 8192).
-        keep_last_n: Number of recent messages to preserve regardless of budget.
+    Trimming policy: start with the latest user message, walk backwards
+    through immediately preceding messages, add each message only if it fits,
+    and stop at the first message that does not fit. The retained messages
+    form a contiguous suffix ending at the latest user message — an older
+    message is never kept while a newer one is dropped to make room.
+
+    Selected messages are reconstructed by original index, not dictionary
+    equality, so identical message content cannot reintroduce an unselected
+    message.
 
     Returns:
         Tuple of (filtered_messages, instructions) where filtered_messages
@@ -91,32 +95,47 @@ def build_context(
     # Count instruction tokens (never truncate instructions)
     instruction_tokens = count_instruction_tokens(instructions)
 
-    # Split into "last N" (preserve if possible) and "older" (trim first)
-    last_n = messages[-keep_last_n:]
-    older = messages[:-keep_last_n] if keep_last_n < len(messages) else []
+    # Identify the latest user message (must be preserved, not trimmed)
+    latest_user_idx = None
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].get("role") == "user":
+            latest_user_idx = i
+            break
 
-    filtered_messages: List[dict] = []
-    total_tokens = instruction_tokens
+    # The latest user message must never be dropped.
+    # Check if it can fit with instructions; if not, caller should return an error.
+    latest_user_tokens = (
+        count_message_tokens(messages[latest_user_idx])
+        if latest_user_idx is not None
+        else 0
+    )
+    base_tokens = instruction_tokens + latest_user_tokens
+    if base_tokens > context_window:
+        # Latest user message cannot fit even with empty history.
+        return [], instructions
 
-    # First pass: try to keep the last N messages.
-    # These are tried in reverse so the latest message is added last
-    # and remains at the end of the filtered list.
-    for msg in reversed(last_n):
-        msg_tokens = count_message_tokens(msg)
+    # Start with the latest user message, then walk backwards through
+    # immediately preceding messages. Keep each message only if it fits;
+    # stop at the first message that does not fit. This yields a contiguous
+    # suffix ending at the latest user message.
+    selected_indices: List[int] = []
+    total_tokens = base_tokens
+
+    if latest_user_idx is not None:
+        selected_indices.append(latest_user_idx)
+
+    for i in range(latest_user_idx - 1, -1, -1):
+        msg_tokens = count_message_tokens(messages[i])
         if total_tokens + msg_tokens <= context_window:
-            filtered_messages.append(msg)
+            selected_indices.append(i)
             total_tokens += msg_tokens
+        else:
+            break
 
-    # Second pass: add older messages until budget is exceeded.
-    # Older messages are trimmed first when budget is tight.
-    for msg in reversed(older):
-        msg_tokens = count_message_tokens(msg)
-        if total_tokens + msg_tokens <= context_window:
-            filtered_messages.append(msg)
-            total_tokens += msg_tokens
-
-    # Sort back in chronological order
-    filtered_messages.reverse()
+    # Reconstruct in chronological order by original index (identity-safe,
+    # so duplicate message content cannot pull back an unselected message).
+    selected_indices.sort()
+    filtered_messages = [messages[i] for i in selected_indices]
 
     return filtered_messages, instructions
 
@@ -143,13 +162,14 @@ def validate_message_size(message: dict, max_size: int = 8192) -> dict:
     return {**message, "content": truncated}
 
 
-def log_context_stats(messages: List[dict], instructions: dict) -> dict:
+def log_context_stats(messages: List[dict], instructions: dict, context_window: int = 8192) -> dict:
     """
     Log context statistics for debugging.
 
     Args:
         messages: List of messages in context.
         instructions: Instructions dict.
+        context_window: The actual configured context window limit.
 
     Returns:
         Dict with context statistics.
@@ -163,6 +183,6 @@ def log_context_stats(messages: List[dict], instructions: dict) -> dict:
         "message_tokens": message_tokens,
         "instruction_tokens": instruction_tokens,
         "total_tokens": total_tokens,
-        "context_window": 8192,
-        "remaining_tokens": 8192 - total_tokens,
+        "context_window": context_window,
+        "remaining_tokens": context_window - total_tokens,
     }

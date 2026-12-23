@@ -136,6 +136,39 @@ def test_build_context_preserves_instructions():
     assert instr == instructions
 
 
+def test_build_context_keeps_contiguous_suffix_ending_at_latest_user():
+    """Older small message must not be kept while a newer larger one is dropped."""
+    messages = [
+        {"role": "user", "content": "old small"},
+        {"role": "assistant", "content": "A" * 402},
+        {"role": "user", "content": "new"},
+    ]
+    instructions = {"content": "S"}
+    filtered, _ = build_context(messages, instructions, context_window=100)
+
+    # Only the latest user message remains — nothing older fits after it.
+    assert filtered == [{"role": "user", "content": "new"}]
+
+
+def test_build_context_duplicate_messages_do_not_exceed_budget():
+    """Identical message content must not reintroduce an unselected older message."""
+    messages = [
+        {"role": "user", "content": "hello"},
+        {"role": "user", "content": "hello"},
+    ]
+    instructions = {"content": "S"}
+    filtered, _ = build_context(messages, instructions, context_window=7)
+
+    # Only the latest "hello" is selected; the older identical message is excluded.
+    assert filtered == [{"role": "user", "content": "hello"}]
+
+    # Computed token usage from the selected call must stay within the window.
+    total_tokens = count_instruction_tokens(instructions) + sum(
+        count_message_tokens(m) for m in filtered
+    )
+    assert total_tokens <= 7
+
+
 # --- validate_message_size ---
 
 def test_validate_message_size_under_limit():

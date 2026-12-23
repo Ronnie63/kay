@@ -183,8 +183,16 @@ async def chat(request: ChatRequest):
         context_window=CONTEXT_WINDOW,
     )
 
+    # If build_context returned no messages, the latest user message
+    # could not fit within the budget even with empty history.
+    if not context_messages and validated_messages:
+        raise HTTPException(
+            status_code=413,
+            detail="Latest user message cannot fit within the context budget. Please shorten your message.",
+        )
+
     # Log context stats for debugging / observability
-    stats = log_context_stats(context_messages, context_instructions)
+    stats = log_context_stats(context_messages, context_instructions, CONTEXT_WINDOW)
 
     return StreamingResponse(
         chat_stream(
@@ -234,30 +242,55 @@ async def chat_validated(request: ChatRequest):
             detail=f"Agent instruction error: {error}"
         )
 
+    # Identify the latest user message for explicit oversized handling
+    latest_user_msg = None
+    for msg in reversed(request.messages):
+        if msg.get("role") == "user":
+            latest_user_msg = msg
+            break
+
     # Validate message sizes: explicitly handle oversized messages.
-    # Never silently truncate the latest user message — truncate only if
-    # beyond max_size and preserve as much as possible.
-    validated_messages = [
-        validate_message_size(message) for message in request.messages
-    ]
+    # Never silently truncate the latest user message — reject if it exceeds
+    # the character limit; truncate other messages with an ellipsis indicator.
+    validated_messages = []
+    for message in request.messages:
+        if message is latest_user_msg:
+            content = message.get("content", "")
+            if len(content) > 8192:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Latest user message exceeds maximum size (8192 characters). Please shorten your message.",
+                )
+            validated_messages.append(message)
+        else:
+            validated_messages.append(validate_message_size(message))
 
     # Enforce context window: trim older history only when necessary.
     # Instructions and latest user message are preserved.
+    instructions_dict = {"content": instructions}
     context_messages, context_instructions = build_context(
         validated_messages,
-        instructions,
+        instructions_dict,
         context_window=CONTEXT_WINDOW,
     )
 
+    # If build_context returned no messages, the latest user message
+    # could not fit within the budget even with empty history.
+    if not context_messages and validated_messages:
+        raise HTTPException(
+            status_code=413,
+            detail="Latest user message cannot fit within the context budget. Please shorten your message.",
+        )
+
     # Log context stats for debugging / observability
-    stats = log_context_stats(context_messages, context_instructions)
+    stats = log_context_stats(context_messages, context_instructions, CONTEXT_WINDOW)
 
     return StreamingResponse(
         chat_stream(
             context_messages,
             request.model,
             request.think,
-            system_instruction=context_instructions,
+            system_instruction=instructions,
             agent_name=decision.name
         ),
         media_type="application/x-ndjson",
