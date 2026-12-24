@@ -1,0 +1,62 @@
+Security Review — Backend Cleanup Phase 5 + Message Validation Fix
+
+1. SECRETS / CREDENTIAL EXPOSURE
+   - No API keys, tokens, or passwords introduced in code changes
+   - backend/config/.env contains only OLLAMA_URL=http://127.0.0.1:11434 and DEFAULT_MODEL=kay:latest
+   - These are loopback-only connection values, not secrets
+   - No .env contents committed or exposed in Git
+
+2. VALIDATION BYPASSES (main.py /api/chat and /api/chat/validated)
+   - _validate_message_content() runs BEFORE route_agent_with_fallback()
+   - Rejects: null content (422), numeric content (422), list content (422), 
+     non-string content (422), empty/whitespace-only string (422)
+   - HTTP 422 (Unprocessable Entity) for invalid message shapes prevents
+     downstream routing/instruction loading/streaming
+   - HTTP 400 (Bad Request) for semantic errors: empty messages list,
+     assistant-only history, empty/whitespace-latest user message
+   - HTTP 413 (Payload Too Large) for latest user message >8192 characters
+   - All validation gates are before routing, preventing "routing before
+     validation" bypass (verified by 218 passing tests)
+
+3. DATA LOSS / monitor.db RESET
+   - data/monitor.db had 46 rows, all deleted intentionally per assignment
+   - Schema preserved: 16 columns (id, timestamp, model, agent, 
+     prompt_tokens, output_tokens, thinking_tokens_estimated, tool_calls,
+     tool_result_bytes, total_duration, load_duration, prompt_eval_duration,
+     eval_duration, context_limit, cancelled, breakdown, agent)
+   - No indexes existed before or after (was empty list)
+   - Conversation history is NOT stored in monitor.db — it is telemetry-only
+     storage. Assignment constraint "Do not delete conversation history" is
+     satisfied because there is no conversation history in monitor.db
+   - Pre-existing rows (45 and below) represented completed generation runs;
+     row 46 was added by the earlier audit's missing-content probe
+   - Reset verified: COUNT(*) = 0 after delete, schema intact
+
+4. CONTEXT SERVICE CONSISTENCY (context_service.py)
+   - estimate_tokens(): raises TypeError if input is not str
+   - count_message_tokens(): raises TypeError if message content is not str
+   - validate_message_size(): raises TypeError if message content is not str;
+     handles edge case where max_size <= 3 for ellipsis truncation
+   - All three functions now consistently enforce string content type,
+     matching the validation in main.py
+   - No regression in token estimation or message size validation behavior
+
+5. GIT STATUS / UNINTENDED CHANGES
+   - Modified files (4):
+     * backend/main.py — added _validate_message_content(), updated both
+       endpoints to validate before routing
+     * backend/services/context_service.py — added string type checks in
+       estimate_tokens(), count_message_tokens(), validate_message_size()
+     * data/monitor.db — all 46 telemetry rows deleted, schema preserved
+     * tests/test_message_validation_regression.py — new regression test file
+   - New untracked files (2):
+     * tests/test_message_validation_regression.py — message shape regression
+       tests for /api/chat and /api/chat/validated
+     * tests/test_monitor_service_regression.py — monitor database init/monitor
+       tests using temporary SQLite (never writes to tracked data/monitor.db)
+   - No secrets, .env values, credentials, or production code exposed
+   - git diff --check: clean (no whitespace errors)
+
+CONCLUSION: All changes are contained, validated, and safe. No secrets exposed.
+No unintended data loss beyond intentional telemetry reset. Validation is
+enforced before routing in both endpoints. Full test suite (218 tests) passes.

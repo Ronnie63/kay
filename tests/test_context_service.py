@@ -5,6 +5,8 @@ Covers context budgeting, truncation, oversized message handling,
 and preservation of instructions/latest user message per CONTEXT_WINDOW=8192.
 """
 
+import pytest
+
 import backend.services.context_service as cs
 from backend.services.context_service import (
     estimate_tokens,
@@ -30,6 +32,12 @@ def test_estimate_tokens_short_string():
 def test_estimate_tokens_long_string():
     # 40 chars / 4 = 10 tokens
     assert estimate_tokens("a" * 40) == 10
+
+
+@pytest.mark.parametrize("value", [None, 42, ["x" * 100000], {"text": "hello"}])
+def test_estimate_tokens_rejects_non_string(value):
+    with pytest.raises(TypeError):
+        estimate_tokens(value)
 
 
 # --- Message token counting ---
@@ -221,6 +229,39 @@ def test_validate_message_size_over_limit():
     assert len(result["content"]) <= 100
     assert result["content"].endswith("...")
     assert result["role"] == "user"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"role": "user"},
+        {"role": "user", "content": None},
+        {"role": "user", "content": 42},
+        {"role": "user", "content": ["x" * 100000]},
+        {"role": "user", "content": {"text": "hello"}},
+    ],
+)
+def test_validate_message_size_rejects_non_string_content(message):
+    with pytest.raises(TypeError):
+        validate_message_size(message, max_size=100)
+
+
+@pytest.mark.parametrize("message", [
+    {"role": "user"},
+    {"role": "user", "content": None},
+    {"role": "user", "content": 42},
+    {"role": "user", "content": ["x" * 100000]},
+])
+def test_count_message_tokens_rejects_non_string_content(message):
+    with pytest.raises(TypeError):
+        count_message_tokens(message)
+
+
+@pytest.mark.parametrize("max_size", [0, 1, 2, 3, 4])
+def test_validate_message_size_never_exceeds_tiny_limit(max_size):
+    message = {"role": "user", "content": "abcdefghij"}
+    result = validate_message_size(message, max_size=max_size)
+    assert len(result["content"]) <= max_size
 
 
 # --- log_context_stats ---

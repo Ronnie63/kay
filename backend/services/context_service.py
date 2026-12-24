@@ -25,6 +25,8 @@ def estimate_tokens(text: str) -> int:
     Returns:
         Estimated token count.
     """
+    if not isinstance(text, str):
+        raise TypeError("Token estimation requires text to be a string.")
     return len(text) // 4
 
 
@@ -38,7 +40,9 @@ def count_message_tokens(message: dict) -> int:
     Returns:
         Estimated token count.
     """
-    content = message.get("content", "")
+    content = message.get("content")
+    if not isinstance(content, str):
+        raise TypeError("Message content must be a string.")
     # Add small overhead for role and metadata
     return estimate_tokens(content) + 2
 
@@ -152,12 +156,18 @@ def validate_message_size(message: dict, max_size: int = 8192) -> dict:
     Returns:
         Original message if valid, or truncated message if too large.
     """
-    content = message.get("content", "")
+    content = message.get("content")
+    if not isinstance(content, str):
+        raise TypeError("Message content must be a string.")
+
     if len(content) <= max_size:
         return message
 
-    # Truncate with ellipsis to indicate truncation
-    truncated = content[:max_size - 3] + "..."
+    # Truncate with ellipsis to indicate truncation while never exceeding max_size
+    if max_size <= 3:
+        truncated = "..."[:max_size]
+    else:
+        truncated = content[:max_size - 3] + "..."
     return {**message, "content": truncated}
 
 
