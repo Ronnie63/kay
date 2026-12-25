@@ -9,25 +9,70 @@ Enforces CONTEXT_WINDOW=8192 by:
 """
 
 import json
+import math
+import re
 from typing import List, Dict
+
+# Character classes whose token density differs sharply from plain ASCII
+# prose. Weights in estimate_tokens() were calibrated by measuring this
+# app's model (kay:latest, Qwen3.5) through Ollama: chars/4 underestimated
+# Polish by ~1.4x, CJK by ~2x, emoji by ~3.4x, digits by ~4x and JSON by
+# ~2x, which could push a "budgeted" prompt far past CONTEXT_WINDOW.
+_CJK_RE = re.compile(
+    r"[\u1100-\u11FF\u2E80-\uA4CF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60]"
+)
+_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\uFE0F\u200D]")
+_NONASCII_RE = re.compile(r"[^\x00-\x7F]")
+_DIGIT_RE = re.compile(r"[0-9]")
+_PUNCT_RE = re.compile(r"[!-/:-@\[-\`{-~]")
+_CONTROL_RE = re.compile(r"[\t\n\r\f\v]")
+
+
+def _char_class_counts(text: str) -> dict:
+    """Partition text into disjoint character classes (counts sum to len)."""
+    cjk = len(_CJK_RE.findall(text))
+    emoji = len(_EMOJI_RE.findall(text))
+    other_nonascii = len(_NONASCII_RE.findall(text)) - cjk - emoji
+    digits = len(_DIGIT_RE.findall(text))
+    punct = len(_PUNCT_RE.findall(text))
+    control = len(_CONTROL_RE.findall(text))
+    rest = len(text) - (cjk + emoji + other_nonascii + digits + punct + control)
+    return {
+        "rest": rest,
+        "digits": digits,
+        "punct": punct,
+        "control": control,
+        "cjk": cjk,
+        "emoji": emoji,
+        "other_nonascii": other_nonascii,
+    }
 
 
 def estimate_tokens(text: str) -> int:
     """
-    Estimate token count for a string.
+    Conservatively estimate token count for a string.
 
-    Uses a simple approximation: ~4 chars per token for English text.
-    This is sufficient for the context budgeting use case.
-
-    Args:
-        text: The text to estimate tokens for.
-
-    Returns:
-        Estimated token count.
+    This is the context-budget estimator, so it errs high: weighted
+    per character class (digits, punctuation, CJK, emoji and other
+    non-ASCII cost more than plain ASCII letters/spaces), calibrated
+    against measured kay:latest (Qwen3.5) token counts. It is not an
+    exact tokenizer; it is a safety-oriented upper estimate.
     """
     if not isinstance(text, str):
         raise TypeError("Token estimation requires text to be a string.")
-    return len(text) // 4
+    if not text:
+        return 0
+    weights = {
+        "rest": 0.25,
+        "digits": 1.25,
+        "punct": 0.95,
+        "control": 0.4,
+        "cjk": 0.75,
+        "emoji": 2.5,
+        "other_nonascii": 1.1,
+    }
+    counts = _char_class_counts(text)
+    return math.ceil(sum(counts[key] * weights[key] for key in weights))
 
 
 def count_message_tokens(message: dict) -> int:

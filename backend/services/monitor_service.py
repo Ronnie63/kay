@@ -1,3 +1,5 @@
+import math
+import re
 import sqlite3
 import json
 
@@ -52,16 +54,64 @@ def initialize_database():
         connection.commit()
 
 
+# Telemetry estimator: a central estimate calibrated against measured
+# kay:latest (Qwen3.5) token counts, deliberately separate from the
+# conservative context-budget estimator in context_service. Digits,
+# punctuation, CJK, emoji and other non-ASCII cost more per character
+# than plain ASCII letters/spaces; a flat chars/4 underestimated those
+# categories by up to ~4x (see context_service for the measurements).
+_CJK_RE = re.compile(
+    r"[\u1100-\u11FF\u2E80-\uA4CF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60]"
+)
+_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\uFE0F\u200D]")
+_NONASCII_RE = re.compile(r"[^\x00-\x7F]")
+_DIGIT_RE = re.compile(r"[0-9]")
+_PUNCT_RE = re.compile(r"[!-/:-@\[-\`{-~]")
+_CONTROL_RE = re.compile(r"[\t\n\r\f\v]")
+
+
+def _char_class_counts(text):
+    """Partition text into disjoint character classes (counts sum to len)."""
+    cjk = len(_CJK_RE.findall(text))
+    emoji = len(_EMOJI_RE.findall(text))
+    other_nonascii = len(_NONASCII_RE.findall(text)) - cjk - emoji
+    digits = len(_DIGIT_RE.findall(text))
+    punct = len(_PUNCT_RE.findall(text))
+    control = len(_CONTROL_RE.findall(text))
+    rest = len(text) - (cjk + emoji + other_nonascii + digits + punct + control)
+    return {
+        "rest": rest,
+        "digits": digits,
+        "punct": punct,
+        "control": control,
+        "cjk": cjk,
+        "emoji": emoji,
+        "other_nonascii": other_nonascii,
+    }
+
+
 def estimate_tokens(text):
     """
-    Rough estimate only.
-    This is not a Qwen tokenizer.
+    Rough central estimate only. This is not a Qwen tokenizer.
+
+    Used for thinking-token telemetry and partial (cancelled) output
+    counts; completed generations report Ollama's actual counts.
     """
 
     if not text:
         return 0
 
-    return max(1, len(text) // 4)
+    weights = {
+        "rest": 0.20,
+        "digits": 1.0,
+        "punct": 0.60,
+        "control": 0.25,
+        "cjk": 0.50,
+        "emoji": 2.0,
+        "other_nonascii": 0.75,
+    }
+    counts = _char_class_counts(text)
+    return max(1, math.ceil(sum(counts[key] * weights[key] for key in weights)))
 
 
 def estimate_breakdown(messages):

@@ -78,13 +78,12 @@ async def chat_stream(
 
     completed = False
 
-    streaming_timeout = 120.0  # seconds
-    total_stream_time = 0.0
+    streaming_timeout = 120.0  # seconds (inactivity)
     last_activity_time = None
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
         try:
-            start_time = asyncio.get_event_loop().time()
+            last_activity_time = asyncio.get_event_loop().time()
             async with client.stream(
                 "POST",
                 f"{OLLAMA_URL}/api/chat",
@@ -117,16 +116,20 @@ async def chat_stream(
                     calls = message.get("tool_calls") or []
                     tool_calls += len(calls)
 
-                    # Track streaming timeout
                     current_time = asyncio.get_event_loop().time()
-                    total_stream_time = current_time - start_time
-                    if total_stream_time > streaming_timeout:
-                        yield json.dumps({
-                            "done": True,
-                            "canceled": True,
-                            "reason": "streaming timeout"
-                        }) + "\n"
-                        return
+
+                    # Check inactivity timeout: if no valid data arrived
+                    # for > streaming_timeout seconds, cancel the stream.
+                    if last_activity_time is not None:
+                        inactive_time = current_time - last_activity_time
+                        if inactive_time > streaming_timeout:
+                            yield json.dumps({
+                                "done": True,
+                                "canceled": True,
+                                "reason": "streaming timeout"
+                            }) + "\n"
+                            return
+                    last_activity_time = current_time
 
                     if chunk.get("done"):
                         completed = True

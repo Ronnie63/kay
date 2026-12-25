@@ -25,8 +25,9 @@ def test_estimate_tokens_empty_string():
 
 
 def test_estimate_tokens_short_string():
-    # 12 chars / 4 = 3 tokens
-    assert estimate_tokens("Hello world!") == 3
+    # Conservative class-weighted estimate: 11 letters/spaces x 0.25
+    # plus "!" at punctuation weight 0.95, rounded up = 4 tokens.
+    assert estimate_tokens("Hello world!") == 4
 
 
 def test_estimate_tokens_long_string():
@@ -158,8 +159,8 @@ def test_build_context_trims_oldest_first():
         {"role": "assistant", "content": "first response"},
         {"role": "user", "content": "second message"},
     ]
-    # Budget only fits instructions + latest user message (~8 tokens)
-    filtered, _ = build_context(messages, instructions, context_window=8)
+    # Budget only fits instructions (4 tokens) + latest user message (6 tokens)
+    filtered, _ = build_context(messages, instructions, context_window=10)
 
     # Oldest message ("first message") should be trimmed first
     assert not any(m["content"] == "first message" for m in filtered)
